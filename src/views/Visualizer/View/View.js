@@ -1,11 +1,5 @@
 import { Classes } from '@blueprintjs/core';
 import withDeviceSize from '@terralego/core/hoc/withDeviceSize';
-import {
-  CONTROL_ATTRIBUTION,
-  CONTROL_SCALE,
-  CONTROLS_BOTTOM_LEFT,
-  CONTROLS_BOTTOM_RIGHT,
-} from '@terralego/core/modules/Map';
 import InteractiveMap, {
   INTERACTION_DISPLAY_TOOLTIP,
   INTERACTION_FN,
@@ -67,7 +61,6 @@ import { TableSelectionProvider } from '../../../contexts/TableSelectionContext'
 import { useLayersStore } from '../../../stores/layers/store';
 import { nodeKey } from '../../../stores/layers/stateHelpers';
 import { LayersStoreDebug, isLayersDebugEnabled } from '../../../stores/layers/LayersStoreDebug';
-import { LayersStoreApplicator } from '../../../stores/layers/LayersStoreApplicator';
 import { StoreLayers } from '../../../stores/layers/StoreLayers';
 import {
   buildInitialStateFromUrl,
@@ -85,16 +78,6 @@ const LayersTreeGroupProps = PropTypes.shape({
 });
 
 
-const CONTROLS = [
-  {
-    control: CONTROL_ATTRIBUTION,
-    position: CONTROLS_BOTTOM_RIGHT,
-  },
-  {
-    control: CONTROL_SCALE,
-    position: CONTROLS_BOTTOM_LEFT,
-  },
-];
 
 const nullObj = {};
 
@@ -447,11 +430,6 @@ export class Visualizer extends React.Component {
   onMapUpdate = () => {
     // Add a class to the body for easier automatic tools detection
     document.body.classList.add('tiles-isloaded');
-  };
-
-  renderMapLayers = props => {
-    const { view: { layersTree } } = this.props;
-    return <StoreLayers {...props} layersTree={layersTree} />;
   };
 
   onStyleChange = () => {
@@ -959,7 +937,6 @@ export class Visualizer extends React.Component {
       activeLayers: activeAndSearchableLayers,
     });
 
-    const controls = CONTROLS;
 
     const search = displaySearchInMap
       ? {
@@ -1054,10 +1031,6 @@ export class Visualizer extends React.Component {
                     >
                       <TooManyResults count={totalFeatures} translate={t} />
                       <LayersStoreUrlWriter layersTree={layersTree} treeHidden={!isLayersTreeVisible} />
-                      <LayersStoreApplicator
-                        map={map}
-                        hideHighlights={!!(declarationLocation?.lng && declarationLocation?.lat)}
-                      />
                       {isLayersDebugEnabled() && (
                         <LayersStoreDebug
                           map={map}
@@ -1159,13 +1132,18 @@ export class Visualizer extends React.Component {
               legends={legends}
               hideLegends={!legendsVisible}
               onMapLoaded={resetMap}
-              onMapUpdate={onMapUpdate}
               onStyleChange={onStyleChange}
-              onClusterUpdate={onClusterUpdate}
-              renderLayers={this.renderMapLayers}
+              mapLayers={(
+                <StoreLayers
+                  layersTree={layersTree}
+                  customStyle={mapProps?.customStyle}
+                  hideHighlights={!!(declarationLocation?.lng && declarationLocation?.lat)}
+                  onClusterUpdate={onClusterUpdate}
+                  onMapUpdate={onMapUpdate}
+                />
+              )}
               translate={t}
               locale={mapLocale}
-              controls={controls}
               hash="map"
               declarationMarker={declarationLocation}
               onInit={this.interactiveMapInit}

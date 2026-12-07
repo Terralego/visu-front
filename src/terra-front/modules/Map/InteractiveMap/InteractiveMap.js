@@ -9,9 +9,9 @@ import ReactDOM from 'react-dom';
 import { Box } from '@mui/material';
 import { v4 as uuid } from 'uuid';
 import { connectState } from '../../State/context';
-import MapComponent, { DEFAULT_CONTROLS } from '../Map';
+import MapComponent from '../Map';
 import { getClusteredFeatures } from '../services/cluster';
-import { fitZoom, setInteractions } from '../services/mapUtils';
+import { fitZoom, interactionHandlers } from '../services/mapUtils';
 
 import Legend from './components/Legend';
 import groupLegendsByLayer from './components/Legend/groupLegends';
@@ -84,8 +84,6 @@ const getUniqueLegends = legends => {
   );
   return uniques;
 };
-
-export const DEFAULT_INTERACTIVE_MAP_CONTROLS = [...DEFAULT_CONTROLS];
 
 export class InteractiveMap extends React.Component {
   static propTypes = {
@@ -162,8 +160,6 @@ export class InteractiveMap extends React.Component {
     onBasemapChange: null,
   };
 
-  interactionsEnable = true;
-
   popups = new Map();
 
   declarationMarker = null;
@@ -196,13 +192,13 @@ export class InteractiveMap extends React.Component {
     this.state = {
       selectedBackgroundStyle,
       legends: [],
+      interactionHandlers: {},
     };
   }
 
   componentDidMount() {
     const { onInit } = this.props;
     onInit(this);
-    this.syncControls();
 
     this.mouseMoveListener = ({ target }) => {
       if (!this.map) return;
@@ -230,22 +226,16 @@ export class InteractiveMap extends React.Component {
   componentDidUpdate({
     interactions: prevInteractions,
     legends: prevLegends,
-    controls: prevControls,
-    backgroundStyle: prevBackgroundStyle,
     declarationMarker: prevDeclarationMarker,
   }) {
-    const { interactions, legends, controls, backgroundStyle, declarationMarker } = this.props;
+    const { interactions, legends, declarationMarker } = this.props;
 
     if (interactions !== prevInteractions) {
-      this.setInteractions(prevInteractions);
+      this.setInteractions();
     }
 
     if (JSON.stringify(legends) !== JSON.stringify(prevLegends)) {
       this.addUuidToLegends();
-    }
-
-    if (controls !== prevControls || backgroundStyle !== prevBackgroundStyle) {
-      this.syncControls();
     }
 
     if (JSON.stringify(declarationMarker) !== JSON.stringify(prevDeclarationMarker)) {
@@ -255,7 +245,6 @@ export class InteractiveMap extends React.Component {
 
   componentWillUnmount() {
     document.body.removeEventListener('mousemove', this.mouseMoveListener);
-    this.map?.off('styledata', this.rebindInteractionsOnNewLayers);
     if (this.declarationMarker) {
       this.declarationMarker.remove();
     }
@@ -281,25 +270,8 @@ export class InteractiveMap extends React.Component {
     const { onMapLoaded = () => {} } = this.props;
     this.map = map;
     this.setInteractions();
-    this.layersSignature = this.getLayersSignature();
-    map.on('styledata', this.rebindInteractionsOnNewLayers);
     this.updateDeclarationMarker();
     onMapLoaded(map);
-  };
-
-  getLayersSignature = () => {
-    const { map } = this;
-    if (!map?.getStyle) return '';
-    return (map.getStyle()?.layers || []).map(({ id }) => id).join(',');
-  };
-
-  rebindInteractionsOnNewLayers = () => {
-    const signature = this.getLayersSignature();
-    if (signature === this.layersSignature) return;
-    this.layersSignature = signature;
-
-    const { interactions } = this.props;
-    if (interactions?.length) this.setInteractions(interactions);
   };
 
   onBackgroundChange = selectedBackgroundStyle => {
@@ -323,43 +295,20 @@ export class InteractiveMap extends React.Component {
   getOriginalTarget = ({ originalEvent }) =>
     originalEvent.relatedTarget || originalEvent.explicitOriginalTarget;
 
-  async setInteractions(prevInteractions) {
+  setInteractions() {
     const { map } = this;
-
     if (!map) return;
 
-    const interactionList = this.interactionList || [];
     const { interactions } = this.props;
-
-    if (prevInteractions?.length && interactionList.length) {
-      interactionList.forEach(interaction => {
-        if (interaction.layerId) {
-          map.off(interaction.eventType, interaction.layerId, interaction.listener);
-          return;
-        }
-        map.off(interaction.eventType, interaction.listener);
-      });
-      this.interactionList = [];
-      // Since the handleMove event listener has also been removed
-      // the cursor often gets stuck on the `pointer`
-      const canvas = map.getCanvas?.();
-      if (canvas?.style) {
-        canvas.style.cursor = '';
-      }
-    }
-    if (interactions?.length) {
-      const nextInteractionList = setInteractions({
+    map.getCanvas().style.cursor = '';
+    this.setState({
+      interactionHandlers: interactionHandlers({
         map,
         interactions,
         callback: config => this.triggerInteraction(config),
-      });
-      this.interactionList = nextInteractionList;
-    }
+      }),
+    });
   }
-
-  setInteractionsEnable = isEnable => {
-    this.interactionsEnable = isEnable;
-  };
 
   addUuidToLegends = () => {
     const { legends } = this.props;
@@ -493,10 +442,6 @@ export class InteractiveMap extends React.Component {
   }
 
   async triggerInteraction({ map, event, feature = {}, layerId, interaction, eventType }) {
-    if (!this.interactionsEnable) {
-      return;
-    }
-
     const {
       id,
       interaction: interactionType,
@@ -577,11 +522,6 @@ export class InteractiveMap extends React.Component {
     }
   }
 
-  syncControls() {
-    const { controls = DEFAULT_INTERACTIVE_MAP_CONTROLS } = this.props;
-    this.setState({ controls });
-  }
-
   render() {
     const {
       layersTree,
@@ -597,7 +537,7 @@ export class InteractiveMap extends React.Component {
       ...mapProps
     } = this.props;
 
-    const { selectedBackgroundStyle, legends, controls } = this.state;
+    const { selectedBackgroundStyle, legends, interactionHandlers: handlers } = this.state;
     const { onMapInit, onMapLoaded } = this;
 
     return (
@@ -618,13 +558,10 @@ export class InteractiveMap extends React.Component {
         <MapComponent
           {...mapProps}
           backgroundStyle={selectedBackgroundStyle}
-          onInit={onInit}
           onMapInit={onMapInit}
           onMapLoaded={onMapLoaded}
           onBackgroundChange={onStyleChange}
-          controls={controls}
-          setInteractionsEnable={this.setInteractionsEnable}
-          translate={translate}
+          interactionHandlers={handlers}
         />
         {!!legends.length && (
           <div className="interactive-map__legends">

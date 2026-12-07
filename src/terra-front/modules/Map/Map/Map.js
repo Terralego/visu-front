@@ -1,36 +1,55 @@
 import React from 'react';
-import mapBoxGl from 'maplibre-gl';
+import maplibregl from 'maplibre-gl';
 import PropTypes from 'prop-types';
+import * as ReactMaplibre from 'react-map-gl/maplibre';
 import 'maplibre-gl/dist/maplibre-gl.css';
 
-import { LAYER_TYPES_ORDER } from '../services/mapUtils';
-
-import CustomStyleLayers from './CustomStyleLayers';
+import { addMapDebug } from '../helpers/mapDebug';
 import { firstSymbolId } from './customLayers';
 
 import './Map.scss';
 
-export const CONTROLS_TOP_LEFT = 'top-left';
-export const CONTROLS_TOP_RIGHT = 'top-right';
-export const CONTROLS_BOTTOM_LEFT = 'bottom-left';
-export const CONTROLS_BOTTOM_RIGHT = 'bottom-right';
+const { Map: ReactMap, AttributionControl, ScaleControl } = ReactMaplibre;
 
-export const CONTROL_ATTRIBUTION = 'AttributionControl';
-export const CONTROL_SCALE = 'ScaleControl';
+const MAP_STYLE = { height: '100%' };
 
-export const ADVANCED_TYPES = ['pie-chart'];
+export const MapContext = React.createContext({ map: null, anchorId: undefined });
 
-export const DEFAULT_CONTROLS = [{
-  control: CONTROL_ATTRIBUTION,
-  position: CONTROLS_BOTTOM_RIGHT,
-}, {
-  control: CONTROL_SCALE,
-  position: CONTROLS_BOTTOM_LEFT,
-}];
+export const hasMapHash = hash => {
+  if (!hash) return false;
+  const hashParts = global.location.hash.replace(/^#/, '').split('&');
+  return hash === true ? !!hashParts[0] : hashParts.some(part => part.split('=')[0] === hash);
+};
+
+export const initialViewStateOf = ({ center, zoom, fitBounds, forceFitBounds, hash }) => {
+  const { lng, lat } = center ? maplibregl.LngLat.convert(center) : {};
+  const viewState = { zoom, ...(center && { longitude: lng, latitude: lat }) };
+  if (!fitBounds?.coordinates || (!forceFitBounds && hasMapHash(hash))) return viewState;
+  const { coordinates, ...fitBoundsOptions } = fitBounds;
+  return { ...viewState, bounds: coordinates, fitBoundsOptions };
+};
 
 export class MapComponent extends React.Component {
   static propTypes = {
-    // Mapbox general config
+    backgroundStyle: PropTypes.oneOfType([
+      PropTypes.string,
+      PropTypes.shape({}),
+    ]).isRequired,
+    zoom: PropTypes.number,
+    fitBounds: PropTypes.shape({
+      coordinates: PropTypes.arrayOf(
+        PropTypes.array,
+      ),
+      padding: PropTypes.shape({
+        top: PropTypes.number,
+        bottom: PropTypes.number,
+        left: PropTypes.number,
+        right: PropTypes.number,
+      }),
+      offset: PropTypes.arrayOf(
+        PropTypes.number,
+      ),
+    }),
     maxZoom: PropTypes.number,
     minZoom: PropTypes.number,
     maxBounds: PropTypes.oneOfType([
@@ -38,26 +57,6 @@ export class MapComponent extends React.Component {
       PropTypes.bool,
     ]),
     rotate: PropTypes.bool,
-    controls: PropTypes.arrayOf(PropTypes.shape({
-      position: PropTypes.oneOf([
-        CONTROLS_BOTTOM_LEFT,
-        CONTROLS_BOTTOM_RIGHT,
-        CONTROLS_TOP_LEFT,
-        CONTROLS_TOP_RIGHT,
-      ]).isRequired,
-      control: PropTypes.oneOfType([
-        PropTypes.oneOf([
-          CONTROL_ATTRIBUTION,
-          CONTROL_SCALE,
-        ]),
-        PropTypes.shape({
-          onAdd: PropTypes.func,
-          onRemove: PropTypes.func,
-        }),
-      ]).isRequired,
-    })),
-
-    // Action to fly out to coordinates
     flyTo: PropTypes.shape({
       center: PropTypes.arrayOf(PropTypes.number),
       zoom: PropTypes.number,
@@ -65,105 +64,60 @@ export class MapComponent extends React.Component {
       curve: PropTypes.oneOfType([PropTypes.number, PropTypes.bool]),
       easing: PropTypes.func,
     }),
-
-    customStyle: PropTypes.shape({
-      sources: PropTypes.arrayOf(PropTypes.shape({
-        id: PropTypes.string.isRequired,
-        type: PropTypes.oneOf(['vector']).isRequired,
-        url: PropTypes.string,
-        tiles: PropTypes.arrayOf(PropTypes.string),
-      })),
-      layers: PropTypes.arrayOf(PropTypes.shape({
-        id: PropTypes.string.isRequired,
-        source: PropTypes.oneOfType([PropTypes.string, PropTypes.object]),
-        'source-layer': PropTypes.string,
-        type: PropTypes.oneOf([...LAYER_TYPES_ORDER, 'piechart']).isRequired,
-        paint: PropTypes.object,
-        layout: PropTypes.shape({
-          visibility: PropTypes.oneOf(['visible', 'none']),
-        }),
-        cluster: PropTypes.shape({
-          radius: PropTypes.oneOfType([
-            PropTypes.number,
-            PropTypes.arrayOf(PropTypes.shape({
-              value: PropTypes.number,
-              maxzoom: PropTypes.number,
-            })),
-          ]),
-          steps: PropTypes.arrayOf(PropTypes.number),
-          size: PropTypes.arrayOf(PropTypes.number),
-          colors: PropTypes.arrayOf(PropTypes.string),
-          font: PropTypes.shape({
-            color: PropTypes.string,
-          }),
-          border: PropTypes.number,
-        }),
-        advanced_style: PropTypes.object,
-      })),
-    }),
+    hash: PropTypes.oneOfType([PropTypes.string, PropTypes.bool]),
+    locale: PropTypes.shape({}),
+    className: PropTypes.string,
+    mapLayers: PropTypes.node,
+    interactionHandlers: PropTypes.objectOf(PropTypes.func),
+    onMapInit: PropTypes.func,
+    onMapLoaded: PropTypes.func,
     onBackgroundChange: PropTypes.func,
-    renderLayers: PropTypes.func,
   };
 
   static defaultProps = {
-    maxZoom: 20,
-    minZoom: 0,
+    zoom: 9,
+    fitBounds: null,
+    maxZoom: undefined,
+    minZoom: undefined,
     maxBounds: false,
     rotate: false,
     flyTo: {},
-    customStyle: {},
+    hash: undefined,
+    locale: {},
+    className: '',
+    mapLayers: null,
+    interactionHandlers: {},
+    onMapInit () {},
+    onMapLoaded () {},
     onBackgroundChange () {},
-    renderLayers: props => <CustomStyleLayers {...props} />,
-    controls: DEFAULT_CONTROLS,
   };
 
-  controls = [];
+  state = {
+    context: { map: null, anchorId: undefined },
+  };
 
   constructor (props) {
     super(props);
-    this.state = { anchorId: firstSymbolId(props.map.getStyle().layers), styleVersion: 0 };
-  }
-
-  componentDidMount () {
-    this.initMapProperties();
+    this.initialStyle = props.backgroundStyle;
+    this.initialViewState = initialViewStateOf(props);
+    this.canvasContextAttributes = {
+      preserveDrawingBuffer: navigator.userAgent.toLowerCase().indexOf('firefox') > -1,
+    };
   }
 
   componentDidUpdate (prevProps) {
-    this.updateMapProperties(prevProps);
-  }
+    const { map } = this.state.context;
+    if (!map) return;
 
-  componentWillUnmount () {
-    const { map } = this.props;
-    if (map._removed) return;
-    this.controls.forEach(control => map.removeControl(control));
-  }
+    const { backgroundStyle, rotate, flyTo } = this.props;
 
-  // TODO : move to WidgetMap
-  updateFlyTo = (prevFlyToConfig, flyToConfig) => {
-    if (prevFlyToConfig !== flyToConfig) {
-      const { map: { flyTo } } = this.props;
-      flyTo(flyToConfig);
+    if (prevProps.flyTo !== flyTo) {
+      map.flyTo(flyTo);
     }
-  };
-
-  updateMapProperties = prevProps => {
-    const {
-      map,
-      backgroundStyle,
-      controls,
-      rotate,
-      flyTo,
-    } = this.props;
-
-    this.updateFlyTo(prevProps.flyTo, flyTo);
 
     if (prevProps.backgroundStyle !== backgroundStyle) {
       map.once('style.load', () => this.backgroundChanged(backgroundStyle));
       map.setStyle(backgroundStyle, { diff: false, transformStyle: this.prepareStyle });
-    }
-
-    if (controls !== prevProps.controls) {
-      this.resetControls();
     }
 
     if (rotate !== prevProps.rotate) {
@@ -171,25 +125,44 @@ export class MapComponent extends React.Component {
     }
   }
 
-  initMapProperties () {
-    this.resetControls();
-
-    this.toggleRotate();
+  componentWillUnmount () {
+    this.isUnmount = true;
   }
 
+  onMapRef = mapRef => {
+    const map = mapRef?.getMap();
+    if (!map || map === this.rawMap) return;
+    this.rawMap = map;
+
+    const { onMapInit, onMapLoaded } = this.props;
+    const loaded = () => {
+      if (this.isUnmount) return;
+      this.setState({ context: { map, anchorId: firstSymbolId(map.getStyle().layers) } });
+      this.toggleRotate(map);
+      onMapLoaded(map);
+    };
+
+    if (map.style?._loaded) loaded();
+    else map.once('style.load', loaded);
+
+    addMapDebug(map);
+    onMapInit(map);
+  };
+
   prepareStyle = (_previous, next) => {
-    this.setState({ anchorId: firstSymbolId(next.layers) });
+    this.nextAnchorId = firstSymbolId(next.layers);
     return next;
   };
 
   backgroundChanged (backgroundStyle) {
-    const { map, onBackgroundChange } = this.props;
-    this.setState(({ styleVersion }) => ({ styleVersion: styleVersion + 1 }));
+    const { onBackgroundChange } = this.props;
+    const { map } = this.state.context;
+    this.setState({ context: { map, anchorId: this.nextAnchorId } });
     onBackgroundChange(backgroundStyle, map);
   }
 
-  toggleRotate () {
-    const { map, rotate } = this.props;
+  toggleRotate (map = this.state.context.map) {
+    const { rotate } = this.props;
     if (rotate) {
       map.touchZoomRotate.enableRotation();
     } else {
@@ -197,35 +170,37 @@ export class MapComponent extends React.Component {
     }
   }
 
-  resetControls () {
-    const { controls, map } = this.props;
-
-    // Remove all previous controls
-    this.controls.forEach(control => map.removeControl(control));
-    this.controls = [];
-
-    // Add new controls
-    controls.forEach(({ position, control, ...params }) => {
-      const controlInstance = typeof control === 'string'
-        ? new mapBoxGl[control]({ ...params })
-        : control;
-      const { disabled } = params;
-      this.controls.push(controlInstance);
-      map.addControl(controlInstance, position);
-
-      const { _container: container } = controlInstance;
-
-      if (disabled && container) {
-        container.classList.add('maplibregl-ctrl--disabled');
-      }
-    });
-  }
-
   render () {
-    const { map, customStyle, renderLayers, onClusterUpdate, onMapUpdate } = this.props;
-    const { anchorId, styleVersion } = this.state;
+    const { className, maxZoom, minZoom, maxBounds, hash, locale, mapLayers, interactionHandlers } = this.props;
+    const { context } = this.state;
 
-    return renderLayers({ map, customStyle, anchorId, styleVersion, onClusterUpdate, onMapUpdate });
+    return (
+      <div className={`tf-map ${className}`}>
+        <ReactMap
+          ref={this.onMapRef}
+          mapLib={maplibregl}
+          mapStyle={this.initialStyle}
+          initialViewState={this.initialViewState}
+          maxZoom={maxZoom}
+          minZoom={minZoom}
+          maxBounds={maxBounds || undefined}
+          hash={hash}
+          locale={locale}
+          attributionControl={false}
+          canvasContextAttributes={this.canvasContextAttributes}
+          style={MAP_STYLE}
+          {...interactionHandlers}
+        >
+          {context.map && (
+            <MapContext.Provider value={context}>
+              <AttributionControl position="bottom-right" />
+              <ScaleControl position="bottom-left" />
+              {mapLayers}
+            </MapContext.Provider>
+          )}
+        </ReactMap>
+      </div>
+    );
   }
 }
 
