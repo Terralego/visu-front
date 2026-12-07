@@ -59,9 +59,6 @@ export const highlightLayersOf = (target, kind) => {
   return detailLayers(target, radius);
 };
 
-const hasLayers = (map, target, kind) =>
-  highlightLayersOf(target, kind).every(({ id }) => map.getLayer(id));
-
 export const wantedHighlights = (
   { details, tableSelection = {}, hover = {}, hoverColors = {} },
   { hideFeatures = false } = {},
@@ -120,30 +117,4 @@ export const applyHighlights = (map, wanted) => {
 
   appliedByMap.set(map, next);
   return next;
-};
-
-const sortedIds = ids => [...new Set(ids.map(String))].toSorted();
-
-export const displayedStateHighlights = (map, expected) => {
-  const applied = appliedHighlightsOf(map);
-  const displayed = {};
-
-  new Set([...Object.keys(expected), ...Object.keys(applied)]).forEach(layerId => {
-    const target = map.getLayer(layerId);
-    if (!target || !map.getSource(target.source)) return;
-
-    const entry = { feature: [], table: [] };
-    [DETAIL, TABLE].forEach(kind => {
-      if (!hasLayers(map, target, kind)) return;
-      const key = stateKey(kind, layerId);
-      const candidates = sortedIds([
-        ...((expected[layerId] || {})[kind] || []),
-        ...Object.keys((applied[layerId] || {})[kind] || {}),
-      ]);
-      entry[kind] = candidates.filter(id => map.getFeatureState(featureOf(target, id))[key]);
-    });
-    if (entry.feature.length || entry.table.length) displayed[layerId] = entry;
-  });
-
-  return displayed;
 };

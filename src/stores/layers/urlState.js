@@ -160,26 +160,4 @@ export const hashToState = (hash, nodes = []) => {
   };
 };
 
-const INTENT = ['active', 'opacity', 'table', 'widgets', 'filters'];
-
-const normalize = (state = {}, node) => ({
-  active: !!state.active,
-  opacity: state.active && state.opacity !== undefined && state.opacity !== 1 ? Math.round(state.opacity * 100) : 100,
-  table: !!state.table,
-  widgets: state.active ? widgetIndexes(node, state.widgets) : [],
-  filters: state.active ? cleanFilters(state.filters) : {},
-});
-
-export const roundTripGaps = (state, nodes) => {
-  const parsed = hashToState(stateToHash(state, nodes), nodes);
-  return nodes.flatMap(node => {
-    const key = nodeKey(node);
-    const before = normalize(state.layers?.[key], node);
-    const after = normalize(parsed.layers[key], node);
-    return INTENT
-      .filter(field => JSON.stringify(before[field]) !== JSON.stringify(after[field]))
-      .map(field => ({ nodeId: key, field, before: before[field], after: after[field] }));
-  });
-};
-
-export default { stateToHash, hashToState, roundTripGaps };
+export default { stateToHash, hashToState };

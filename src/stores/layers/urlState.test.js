@@ -1,4 +1,4 @@
-import { hashToState, roundTripGaps, stateToHash } from './urlState';
+import { hashToState, stateToHash } from './urlState';
 
 const widgetA = { component: 'synthesis', title: 'A' };
 const widgetB = { component: 'synthesis', title: 'B' };
@@ -85,16 +85,5 @@ describe('hashToState', () => {
 
   it('reads the story step', () => {
     expect(hashToState('#story=2', nodes).story).toEqual({ step: 2 });
-  });
-});
-
-describe('roundTripGaps', () => {
-  it('finds no gap when the url carries the whole intent', () => {
-    expect(roundTripGaps(state, nodes)).toEqual([]);
-  });
-
-  it('reports a filter the url loses', () => {
-    const withObjectFilter = { layers: { 16: { active: true, filters: { COMM_NAME: { nested: true } } } } };
-    expect(roundTripGaps(withObjectFilter, nodes).map(({ field }) => field)).toEqual(['filters']);
   });
 });

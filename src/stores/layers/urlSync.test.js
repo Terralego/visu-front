@@ -76,11 +76,11 @@ describe('writeHash', () => {
   afterEach(() => window.history.replaceState(null, '', '/'));
 
   it('replaces the hash without adding a history entry', () => {
-    window.history.replaceState(null, '', '/view/vue?debugLayers#layers=1');
+    window.history.replaceState(null, '', '/view/vue?embed#layers=1');
     const { length } = window.history;
     writeHash('#layers=2');
     expect(window.location.hash).toBe('#layers=2');
-    expect(window.location.search).toBe('?debugLayers');
+    expect(window.location.search).toBe('?embed');
     expect(window.history.length).toBe(length);
   });
 });

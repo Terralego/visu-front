@@ -1,5 +1,4 @@
 import { create } from 'zustand';
-import { devtools } from 'zustand/middleware';
 
 import {
   hoverWith,
@@ -21,27 +20,24 @@ const initialState = {
   tableExtent: null,
 };
 
-const devtoolsEnabled = typeof window !== 'undefined'
-  && new URLSearchParams(window.location.search).has('debugLayers');
-
-export const useLayersStore = create(devtools(set => ({
+export const useLayersStore = create(set => ({
   ...initialState,
-  initLayers: layersTreeState => set({ layers: layersFromTreeState(layersTreeState) }, false, 'initLayers'),
+  initLayers: layersTreeState => set({ layers: layersFromTreeState(layersTreeState) }),
   setLayerStates: changes => set(({ layers }) => ({
     layers: changes.reduce((acc, { layer, state, reset }) => layersWithLayerState(acc, layer, state, reset), layers),
-  }), false, 'setLayerStates'),
-  setTotals: results => set(({ layers }) => ({ layers: layersWithTotals(layers, results) }), false, 'setTotals'),
-  setSearchIds: features => set({ searchIds: searchIdsFromFeatures(features) }, false, 'setSearchIds'),
-  setStory: (step, node) => set({ story: { step, nodeId: node ? nodeKey(node) : null } }, false, 'setStory'),
-  setDetails: details => set({ details }, false, 'setDetails'),
-  setTableSelection: (layerId, ids) => set({ tableSelection: { layerId, ids } }, false, 'setTableSelection'),
+  })),
+  setTotals: results => set(({ layers }) => ({ layers: layersWithTotals(layers, results) })),
+  setSearchIds: features => set({ searchIds: searchIdsFromFeatures(features) }),
+  setStory: (step, node) => set({ story: { step, nodeId: node ? nodeKey(node) : null } }),
+  setDetails: details => set({ details }),
+  setTableSelection: (layerId, ids) => set({ tableSelection: { layerId, ids } }),
   updateHover: change => set(({ hover, hoverColors }) => ({
     hover: hoverWith(hover, change),
     hoverColors: change.highlightColor ? { ...hoverColors, [change.layerId]: change.highlightColor } : hoverColors,
-  }), false, 'updateHover'),
-  setBasemap: basemap => set({ basemap }, false, 'setBasemap'),
-  setTableExtent: tableExtent => set({ tableExtent }, false, 'setTableExtent'),
-  reset: () => set(initialState, false, 'reset'),
-}), { name: 'layers store', enabled: devtoolsEnabled }));
+  })),
+  setBasemap: basemap => set({ basemap }),
+  setTableExtent: tableExtent => set({ tableExtent }),
+  reset: () => set(initialState),
+}));
 
 export default useLayersStore;

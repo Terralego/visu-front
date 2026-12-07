@@ -1,6 +1,5 @@
 import {
   applyHighlights,
-  displayedStateHighlights,
   highlightLayersOf,
   stateKey,
   wantedHighlights,
@@ -69,7 +68,9 @@ describe('applyHighlights', () => {
     applyHighlights(map, { aaa: { table: { x: true, y: true } } });
     applyHighlights(map, { aaa: { table: { y: true } } });
 
-    expect(displayedStateHighlights(map, {})).toEqual({ aaa: { feature: [], table: ['y'] } });
+    const tableKey = stateKey('table', 'aaa');
+    expect(map.getFeatureState({ source: 'terra_1', sourceLayer: 'occ', id: 'x' })).toEqual({});
+    expect(map.getFeatureState({ source: 'terra_1', sourceLayer: 'occ', id: 'y' })).toEqual({ [tableKey]: true });
   });
 
   it('lights the features again after the map lost its feature states', () => {
@@ -77,10 +78,10 @@ describe('applyHighlights', () => {
     applyHighlights(map, { aaa: { feature: { 2: 'red' } } });
     Object.keys(map.states).forEach(key => delete map.states[key]);
 
-    expect(displayedStateHighlights(map, { aaa: { feature: ['2'], table: [] } })).toEqual({});
+    const feature = { source: 'terra_1', sourceLayer: 'occ', id: '2' };
+    expect(map.getFeatureState(feature)).toEqual({});
     applyHighlights(map, { aaa: { feature: { 2: 'red' } } });
-    expect(displayedStateHighlights(map, { aaa: { feature: ['2'], table: [] } }))
-      .toEqual({ aaa: { feature: ['2'], table: [] } });
+    expect(map.getFeatureState(feature)).toEqual({ [stateKey('feature', 'aaa')]: 'red' });
   });
 });
 

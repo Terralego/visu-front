@@ -1,4 +1,4 @@
-import { diffWithMap, layerProperties, relatedLayerIds } from './layerProperties';
+import { layerProperties, relatedLayerIds } from './layerProperties';
 
 const styleLayers = [
   { id: 'aaa', type: 'fill', source: 'src' },
@@ -19,13 +19,6 @@ const nodes = [
   { id: 4, layers: ['eee'] },
   { id: 5, layers: ['fff'] },
 ];
-
-const fakeMap = (layout = {}, paint = {}, filters = {}) => ({
-  getLayer: id => styleLayers.find(layer => layer.id === id),
-  getLayoutProperty: (id, name) => layout[id]?.[name],
-  getPaintProperty: (id, name) => paint[id]?.[name],
-  getFilter: id => filters[id],
-});
 
 describe('relatedLayerIds', () => {
   it('finds the cluster and label layers of a map layer', () => {
@@ -82,41 +75,5 @@ describe('layerProperties', () => {
 
   it('ignores nodes the store does not know', () => {
     expect(layerProperties({ layers: {}, story: null }, nodes, styleLayers).size).toBe(0);
-  });
-});
-
-describe('diffWithMap', () => {
-  const properties = new Map([
-    ['aaa', { nodeId: '1', visibility: 'visible', opacity: { property: 'fill-opacity', value: 0.4 } }],
-    ['bbb', { nodeId: '2', visibility: 'none', opacity: { property: 'circle-opacity', value: 1 } }],
-    ['zzz', { nodeId: '9', visibility: 'visible' }],
-  ]);
-
-  it('finds nothing when the map matches', () => {
-    const map = fakeMap(
-      { bbb: { visibility: 'none' } },
-      { aaa: { 'fill-opacity': 0.4 } },
-    );
-    expect(diffWithMap(map, properties)).toEqual([]);
-  });
-
-  it('compares filters, an absent filter matching none', () => {
-    const filtered = new Map([
-      ['aaa', { nodeId: '1', visibility: 'visible', filter: ['has', 'y'] }],
-      ['bbb', { nodeId: '2', visibility: 'visible', filter: undefined }],
-    ]);
-    expect(diffWithMap(fakeMap({}, {}, { aaa: ['has', 'y'], bbb: null }), filtered)).toEqual([]);
-    expect(diffWithMap(fakeMap({}, {}, { aaa: ['has', 'z'] }), filtered)).toEqual([
-      { nodeId: '1', layerId: 'aaa', field: 'filter', expected: ['has', 'y'], actual: ['has', 'z'] },
-    ]);
-  });
-
-  it('lists visibility and opacity gaps', () => {
-    const map = fakeMap({ aaa: { visibility: 'none' } }, { aaa: { 'fill-opacity': ['get', 'x'] } });
-    expect(diffWithMap(map, properties)).toEqual([
-      { nodeId: '1', layerId: 'aaa', field: 'visibility', expected: 'visible', actual: 'none' },
-      { nodeId: '1', layerId: 'aaa', field: 'fill-opacity', expected: 0.4, actual: ['get', 'x'] },
-      { nodeId: '2', layerId: 'bbb', field: 'visibility', expected: 'none', actual: 'visible' },
-    ]);
   });
 });

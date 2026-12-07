@@ -60,7 +60,6 @@ import MapTools from '../../../components/MapTools';
 import { TableSelectionProvider } from '../../../contexts/TableSelectionContext';
 import { useLayersStore } from '../../../stores/layers/store';
 import { nodeKey } from '../../../stores/layers/stateHelpers';
-import { LayersStoreDebug, isLayersDebugEnabled } from '../../../stores/layers/LayersStoreDebug';
 import { StoreLayers } from '../../../stores/layers/StoreLayers';
 import {
   buildInitialStateFromUrl,
@@ -1033,13 +1032,6 @@ export class Visualizer extends React.Component {
                     >
                       <TooManyResults count={totalFeatures} translate={t} />
                       <LayersStoreUrlWriter layersTree={layersTree} treeHidden={!isLayersTreeVisible} />
-                      {isLayersDebugEnabled() && (
-                        <LayersStoreDebug
-                          map={map}
-                          layersTree={layersTree}
-                          customStyleLayers={mapProps?.customStyle?.layers}
-                        />
-                      )}
 
                       <Details
                         visible={isDetailsVisible}
