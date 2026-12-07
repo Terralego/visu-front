@@ -1,7 +1,7 @@
 import React from 'react';
-import mapBoxGl from 'mapbox-gl';
+import mapBoxGl from 'maplibre-gl';
 import PropTypes from 'prop-types';
-import 'mapbox-gl/dist/mapbox-gl.css';
+import 'maplibre-gl/dist/maplibre-gl.css';
 import MapboxDraw from '@mapbox/mapbox-gl-draw/dist/mapbox-gl-draw';
 
 import { LAYER_TYPES_ORDER } from '../services/mapUtils';
@@ -39,7 +39,6 @@ const defaultTranslate = translateMock();
 export class MapComponent extends React.Component {
   static propTypes = {
     // Mapbox general config
-    accessToken: PropTypes.string,
     maxZoom: PropTypes.number,
     minZoom: PropTypes.number,
     maxBounds: PropTypes.oneOfType([
@@ -116,7 +115,6 @@ export class MapComponent extends React.Component {
   };
 
   static defaultProps = {
-    accessToken: '',
     maxZoom: 20,
     minZoom: 0,
     maxBounds: false,
@@ -199,12 +197,6 @@ export class MapComponent extends React.Component {
   }
 
   initMapProperties () {
-    const {
-      accessToken,
-    } = this.props;
-
-    mapBoxGl.accessToken = accessToken;
-
     this.createLayers();
 
     this.resetControls();
@@ -413,7 +405,7 @@ export class MapComponent extends React.Component {
           const { _container: container } = controlInstance;
 
           if (disabled && container) {
-            container.classList.add('mapboxgl-ctrl--disabled');
+            container.classList.add('maplibregl-ctrl--disabled');
           }
         }
       }

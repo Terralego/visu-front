@@ -19,7 +19,7 @@
       min-height: 0;
     }
 
-    .mapboxgl-map {
+    .maplibregl-map {
       border-top-left-radius: var(--print-border-radius-top-left, 0);
       border-top-right-radius: var(--print-border-radius-top-right, 0);
       border-bottom-right-radius: var(--print-border-radius-bottom-right, 0);
@@ -73,43 +73,43 @@
       }
     }
 
-    .mapboxgl-ctrl-top-right,
-    .mapboxgl-ctrl-top-left {
+    .maplibregl-ctrl-top-right,
+    .maplibregl-ctrl-top-left {
       opacity: 0;
       pointer-events: none;
     }
 
-    .mapboxgl-ctrl-bottom-left {
+    .maplibregl-ctrl-bottom-left {
       left: calc(var(--print-border-radius-bottom-left, 0) * 0.3);
       bottom: calc(var(--print-border-radius-bottom-left, 0) * 0.3);
 
-      .mapboxgl-ctrl {
+      .maplibregl-ctrl {
         opacity: 0;
         pointer-events: none;
       }
     }
 
-    .mapboxgl-ctrl-bottom-right {
+    .maplibregl-ctrl-bottom-right {
       right: calc(var(--print-border-radius-bottom-right, 0) * 0.3);
       bottom: calc(var(--print-border-radius-bottom-right, 0) * 0.3);
     }
 
-    .mapboxgl-ctrl-attrib-button,
-    .mapboxgl-ctrl-attrib {
+    .maplibregl-ctrl-attrib-button,
+    .maplibregl-ctrl-attrib {
       display: var(--print-attribution-display, block) !important;
       opacity: 1 !important;
       pointer-events: auto !important;
     }
 
-    .mapboxgl-ctrl-scale {
+    .maplibregl-ctrl-scale {
       display: var(--print-scale-display, block) !important;
       opacity: 1 !important;
       pointer-events: auto !important;
     }
   }
 
-  .visualizer__print .mapboxgl-ctrl-top-left,
-  .visualizer__print .mapboxgl-ctrl-bottom-left {
+  .visualizer__print .maplibregl-ctrl-top-left,
+  .visualizer__print .maplibregl-ctrl-bottom-left {
     transform: none;
   }
 

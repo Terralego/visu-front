@@ -466,16 +466,15 @@ export class Visualizer extends React.Component {
       const foundImage = styleImages.find(({ slug }) => slug === id);
 
       if (foundImage) {
-        map.loadImage(foundImage.file, (error, imageData) => {
-          if (error) {
-            console.error('Unable to loadImage'); // eslint-disable-line no-console
-          } else {
-            try {
-              map.addImage(id, imageData);
-            } catch (e) {
-              console.error(e); // eslint-disable-line no-console
-            }
+        map.loadImage(foundImage.file).then(({ data }) => {
+          if (map.hasImage(id)) return;
+          try {
+            map.addImage(id, data);
+          } catch (e) {
+            console.error(e); // eslint-disable-line no-console
           }
+        }, () => {
+          console.error('Unable to loadImage'); // eslint-disable-line no-console
         });
       }
     });

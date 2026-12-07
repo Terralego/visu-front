@@ -18,7 +18,8 @@ export const measureStyle = {
   marginTop: 2,
   paddingLeft: '0.5rem',
   paddingRight: '0.5rem',
-  background: 'rgb(68, 83, 95, 0.8)',
+  background: 'var(--mui-palette-primary-main, #2b95d6)',
+  color: 'var(--mui-palette-primary-contrastText, #fff)',
   minWidth: 150,
   borderRadius: 3,
 };

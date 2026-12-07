@@ -2,10 +2,10 @@
 
 import React from 'react';
 import PropTypes from 'prop-types';
-import mapBoxGl from 'mapbox-gl';
+import mapBoxGl from 'maplibre-gl';
 import { addMapDebug } from '../helpers/mapDebug';
 
-import 'mapbox-gl/dist/mapbox-gl.css';
+import 'maplibre-gl/dist/maplibre-gl.css';
 
 export const DEFAULT_LAYER_TYPES_WEIGHT = {
   background: 100,
@@ -202,7 +202,6 @@ export const withMap = WrappedComponent => {
 
     initMap () {
       const {
-        accessToken,
         backgroundStyle: style,
         center,
         zoom,
@@ -217,8 +216,6 @@ export const withMap = WrappedComponent => {
         layerTypesWeight,
         forceFitBounds,
       } = this.props;
-      mapBoxGl.accessToken = accessToken;
-
       const hashParts = global.location.hash.replace(/^#/, '').split('&');
       const hasMapHash = !!hash && (hash === true
         ? !!hashParts[0]
@@ -234,7 +231,9 @@ export const withMap = WrappedComponent => {
         minZoom,
         maxBounds,
         // below fix Firefox bug for printing http://fuzzytolerance.info/blog/2016/07/01/Printing-Mapbox-GL-JS-maps-in-Firefox/
-        preserveDrawingBuffer: navigator.userAgent.toLowerCase().indexOf('firefox') > -1,
+        canvasContextAttributes: {
+          preserveDrawingBuffer: navigator.userAgent.toLowerCase().indexOf('firefox') > -1,
+        },
         hash,
         locale,
       });

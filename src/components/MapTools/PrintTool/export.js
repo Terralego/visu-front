@@ -96,12 +96,12 @@ export default async function exportPdf(map, orientation, format = 'a4') {
       if (typeof classes !== 'string') return false;
 
       // Keep attribution and scale controls
-      if (classes.includes('mapboxgl-ctrl-attrib') || classes.includes('mapboxgl-ctrl-scale')) {
+      if (classes.includes('maplibregl-ctrl-attrib') || classes.includes('maplibregl-ctrl-scale')) {
         return false;
       }
 
       // Ignore other controls (but not the container itself, just individual controls)
-      if (classes.includes('mapboxgl-ctrl-group')
+      if (classes.includes('maplibregl-ctrl-group')
         || classes.includes('map-navigation-tools')
         || classes.includes('map-tools')) {
         return true;

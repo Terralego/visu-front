@@ -126,6 +126,7 @@ const MapToolsWrapper = ({
         hasLegends={hasLegends}
         areLegendsVisible={areLegendsVisible}
         onToggleLegends={onToggleLegends}
+        visibleBoundingBox={visibleBoundingBox}
       />
     </>
   );

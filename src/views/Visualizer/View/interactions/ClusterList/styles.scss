@@ -1,4 +1,4 @@
-.visualizer-view .clustered-features-list-container.mapboxgl-popup .mapboxgl-popup-content {
+.visualizer-view .clustered-features-list-container.maplibregl-popup .maplibregl-popup-content {
   padding: .5rem 0;
 }
 
@@ -8,8 +8,10 @@
     overflow: auto;
   }
 
-  &.clustered-features-list {
+  &.clustered-features-list,
+  .bp3-menu {
     background: transparent;
+    color: inherit;
   }
 
   &__search {

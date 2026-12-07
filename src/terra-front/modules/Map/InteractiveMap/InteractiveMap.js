@@ -2,7 +2,7 @@
 import centroid from '@turf/centroid';
 import classnames from 'classnames';
 import debounce from 'lodash.debounce';
-import mapBoxGl from 'mapbox-gl';
+import mapBoxGl from 'maplibre-gl';
 import PropTypes from 'prop-types';
 import React from 'react';
 import ReactDOM from 'react-dom';
@@ -64,7 +64,7 @@ const isOverMap = (target, map) => {
 
   // Event IS from an element of Map
 
-  const mapControlGroups = mapContainer.querySelectorAll('.mapboxgl-ctrl-group');
+  const mapControlGroups = mapContainer.querySelectorAll('.maplibregl-ctrl-group');
   const isPointerOverControl = [...mapControlGroups].some(element => element.contains(target));
 
   // Event is from a Map control button (so, no directly from Map)
@@ -152,7 +152,7 @@ export class InteractiveMap extends React.Component {
   };
 
   static defaultProps = {
-    backgroundStyle: 'mapbox://styles/mapbox/light-v9',
+    backgroundStyle: { version: 8, sources: {}, layers: [] },
     interactions: [],
     legends: [],
     hideLegends: false,

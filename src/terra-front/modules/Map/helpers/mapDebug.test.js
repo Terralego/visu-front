@@ -1,4 +1,4 @@
-import mapBoxGl from 'mapbox-gl';
+import mapBoxGl from 'maplibre-gl';
 import MapboxInspect from 'mapbox-gl-inspect';
 import renderInspectPopup from 'mapbox-gl-inspect/lib/renderPopup';
 
@@ -17,7 +17,7 @@ function inspectStub () {
   return mocks.control;
 }
 
-vi.mock('mapbox-gl', () => ({ default: { Popup: vi.fn(popupStub) } }));
+vi.mock('maplibre-gl', () => ({ default: { Popup: vi.fn(popupStub) } }));
 
 vi.mock('mapbox-gl-inspect', () => ({ default: vi.fn(inspectStub) }));
 

@@ -413,7 +413,7 @@ it('should update cluster with many radius', () => {
 it('should get clustered features', async () => {
   const featuresMock = [{}, {}];
   const sourceMock = {
-    getClusterLeaves: vi.fn((id, i, k, fn) => fn(null, featuresMock)),
+    getClusterLeaves: vi.fn(() => Promise.resolve(featuresMock)),
   };
   const map = {
     getSource: vi.fn(() => sourceMock),
@@ -442,7 +442,7 @@ it('should get clustered features', async () => {
   const noFeatureAtAll = await getClusteredFeatures(map);
   expect(noFeatureAtAll).toBeNull();
 
-  sourceMock.getClusterLeaves = (id, i, k, fn) => fn();
+  sourceMock.getClusterLeaves = () => Promise.reject(new Error());
   const noFeaturesFound = await getClusteredFeatures(map, {
     source: 'source',
     properties: {

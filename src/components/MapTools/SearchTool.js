@@ -252,11 +252,11 @@ export class SearchTool extends React.Component {
           <div
             ref={this.panelRef}
             className={classnames({
-              'mapboxgl-ctrl-search__input': true,
-              'mapboxgl-ctrl-search__input--expanded': expanded,
+              'maplibregl-ctrl-search__input': true,
+              'maplibregl-ctrl-search__input--expanded': expanded,
             })}
           >
-            <div className="mapboxgl-ctrl-search__panel">
+            <div className="maplibregl-ctrl-search__panel">
               <SearchInput
                 {...this.props}
                 minQueryLength={minQueryLength}

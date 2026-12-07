@@ -197,8 +197,8 @@ export const getClusteredFeatures = (map, feature = {}) => new Promise(resolve =
   const { source, properties: { cluster, cluster_id: clusterId } = {} } = feature;
   if (!cluster) resolve(null);
   else {
-    map.getSource(source).getClusterLeaves(clusterId, -1, 0, (err, features = null) =>
-      resolve(features));
+    map.getSource(source).getClusterLeaves(clusterId, -1, 0)
+      .then(features => resolve(features || null), () => resolve(null));
   }
 });
 

@@ -89,6 +89,7 @@ const createMarker = (
 const getLayerPaint = paint => ({
   ...paint,
   'circle-radius': paint['circle-radius'] || 30,
+  'circle-pitch-scale': 'viewport',
 });
 
 const updateLayerOpacity = (marker, opacity) => {
