@@ -1,5 +1,6 @@
 import { clusterStyle, ghostLayerId } from '../services/cluster';
 import { isMarkerLayer, markerLayerOf } from './CustomMarkers/markerLayer';
+import { REGULAR_FONT } from '../helpers/glyphs';
 
 const LABEL_LAYER_TYPES = new Set(['fill', 'circle', 'line']);
 
@@ -28,6 +29,7 @@ export const labelLayerOf = ({ id, source, 'source-layer': sourceLayer, advanced
     layout: {
       'symbol-placement': symbolPlacement,
       'text-field': label,
+      'text-font': [REGULAR_FONT],
       'text-size': labelSize,
       'text-anchor': labelAnchor,
       'text-offset': [offsetX, offsetY],

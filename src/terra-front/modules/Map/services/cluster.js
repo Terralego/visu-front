@@ -1,3 +1,5 @@
+import { REGULAR_FONT } from '../helpers/glyphs';
+
 export const PREFIX_SOURCE = 'cluster-source';
 export const PREFIX_UNCLUSTERED = 'unclustered';
 export const PREFIX_COUNT = 'count';
@@ -34,7 +36,7 @@ export const clusterStyle = (layer, mapMaxZoom = 24) => {
       sizes,
       colors,
       font: {
-        family = ['DIN Offc Pro Medium', 'Arial Unicode MS Bold'],
+        family = [REGULAR_FONT],
         color = '#000000',
       } = {},
       border = 5,

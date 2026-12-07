@@ -72,7 +72,7 @@ describe('clusterStyle', () => {
     expect(count).toMatchObject({
       id: 'layer-count-0',
       type: 'symbol',
-      layout: { 'text-field': '{point_count_abbreviated}', 'text-font': ['DIN Offc Pro Medium', 'Arial Unicode MS Bold'] },
+      layout: { 'text-field': '{point_count_abbreviated}', 'text-font': ['Noto Sans Regular'] },
       paint: { 'text-color': '#000000' },
     });
   });

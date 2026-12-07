@@ -31,7 +31,7 @@ describe('styleLayerEntries', () => {
       type: 'symbol',
       source: 's',
       'source-layer': 'sl',
-      layout: { 'text-field': '{nom}', 'text-size': 12 },
+      layout: { 'text-field': '{nom}', 'text-font': ['Noto Sans Regular'], 'text-size': 12 },
     });
   });
 

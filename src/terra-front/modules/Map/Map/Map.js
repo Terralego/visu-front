@@ -5,11 +5,14 @@ import * as ReactMaplibre from 'react-map-gl/maplibre';
 import 'maplibre-gl/dist/maplibre-gl.css';
 
 import { addMapDebug } from '../helpers/mapDebug';
+import { GLYPHS_PROTOCOL, isRoutedGlyphsUrl, loadGlyphs, routedGlyphsUrl, withRoutedGlyphs } from '../helpers/glyphs';
 import { firstSymbolId } from './customLayers';
 
 import './Map.scss';
 
 const { Map: ReactMap, AttributionControl, ScaleControl } = ReactMaplibre;
+
+maplibregl.addProtocol(GLYPHS_PROTOCOL, loadGlyphs);
 
 const MAP_STYLE = { height: '100%' };
 
@@ -137,6 +140,8 @@ export class MapComponent extends React.Component {
     const { onMapInit, onMapLoaded } = this.props;
     const loaded = () => {
       if (this.isUnmount) return;
+      const style = map.getStyle();
+      if (!isRoutedGlyphsUrl(style.glyphs)) map.setGlyphs(routedGlyphsUrl(style));
       this.setState({ context: { map, anchorId: firstSymbolId(map.getStyle().layers) } });
       this.toggleRotate(map);
       onMapLoaded(map);
@@ -151,7 +156,7 @@ export class MapComponent extends React.Component {
 
   prepareStyle = (_previous, next) => {
     this.nextAnchorId = firstSymbolId(next.layers);
-    return next;
+    return withRoutedGlyphs(next);
   };
 
   backgroundChanged (backgroundStyle) {
