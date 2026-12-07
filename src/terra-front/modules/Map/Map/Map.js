@@ -5,9 +5,9 @@ import 'maplibre-gl/dist/maplibre-gl.css';
 import MapboxDraw from '@mapbox/mapbox-gl-draw/dist/mapbox-gl-draw';
 
 import { LAYER_TYPES_ORDER } from '../services/mapUtils';
-import { updateCluster } from '../services/cluster';
 
-import createCustomMarker from './CustomMarkers/customMarker';
+import CustomStyleLayers from './CustomStyleLayers';
+import { carryDrawLayers, firstSymbolId } from './customLayers';
 
 import MeasureControl from './components/MeasureControl';
 
@@ -111,6 +111,7 @@ export class MapComponent extends React.Component {
       })),
     }),
     onBackgroundChange: PropTypes.func,
+    renderLayers: PropTypes.func,
     translate: PropTypes.func,
   };
 
@@ -122,13 +123,17 @@ export class MapComponent extends React.Component {
     flyTo: {},
     customStyle: {},
     onBackgroundChange () {},
+    renderLayers: props => <CustomStyleLayers {...props} />,
     controls: DEFAULT_CONTROLS,
     translate: defaultTranslate,
   };
 
   controls = [];
 
-  mapListeners = [];
+  constructor (props) {
+    super(props);
+    this.state = { anchorId: firstSymbolId(props.map.getStyle().layers), styleVersion: 0 };
+  }
 
   componentDidMount () {
     this.initMapProperties();
@@ -140,6 +145,7 @@ export class MapComponent extends React.Component {
 
   componentWillUnmount () {
     const { map } = this.props;
+    if (map._removed) return;
     this.controls.forEach(control => map.removeControl(control));
   }
 
@@ -154,33 +160,17 @@ export class MapComponent extends React.Component {
   updateMapProperties = prevProps => {
     const {
       map,
-      maxZoom,
       backgroundStyle,
-      customStyle,
       controls,
-      minZoom,
-      maxBounds,
       rotate,
       flyTo,
     } = this.props;
 
     this.updateFlyTo(prevProps.flyTo, flyTo);
 
-    if (prevProps.maxBounds !== maxBounds) {
-      map.setMaxBounds(maxBounds);
-    }
-
-    if (prevProps.maxZoom !== maxZoom) {
-      map.setMaxZoom(maxZoom);
-    }
-
-    if (prevProps.minZoom !== minZoom) {
-      map.setMinZoom(minZoom);
-    }
-
     if (prevProps.backgroundStyle !== backgroundStyle) {
       map.once('style.load', () => this.backgroundChanged(backgroundStyle));
-      map.setStyle(backgroundStyle, { diff: false });
+      map.setStyle(backgroundStyle, { diff: false, transformStyle: this.prepareStyle });
     }
 
     if (controls !== prevProps.controls) {
@@ -190,163 +180,23 @@ export class MapComponent extends React.Component {
     if (rotate !== prevProps.rotate) {
       this.toggleRotate();
     }
-
-    if (customStyle !== prevProps.customStyle) {
-      this.replaceLayers(prevProps.customStyle, customStyle);
-    }
   }
 
   initMapProperties () {
-    this.createLayers();
-
     this.resetControls();
 
     this.toggleRotate();
   }
 
+  prepareStyle = (previous, next) => {
+    this.setState({ anchorId: firstSymbolId(next.layers) });
+    return carryDrawLayers(previous, next);
+  };
+
   backgroundChanged (backgroundStyle) {
     const { map, onBackgroundChange } = this.props;
-    this.createLayers();
+    this.setState(({ styleVersion }) => ({ styleVersion: styleVersion + 1 }));
     onBackgroundChange(backgroundStyle, map);
-  }
-
-  createLayers () {
-    const { customStyle } = this.props;
-    const allOrderedLayerIds = (customStyle.layers || []).map(l => l.id);
-    this.addLayers(customStyle, allOrderedLayerIds);
-  }
-
-  addLayers ({ sources = [], layers = [] }, allOrderedLayers = []) {
-    const { map } = this.props;
-
-    sources.forEach(({ id, ...sourceAttrs }) => {
-      if (map.getSource(id)) return;
-      map.addSource(id, sourceAttrs.type === 'vector' ? { promoteId: '_id', ...sourceAttrs } : sourceAttrs);
-    });
-
-    const firstBaseSymbolId = map.getStyle().layers.find(({ type }) => type === 'symbol')?.id;
-    const labelLayerTypes = new Set(['fill', 'circle', 'line']);
-
-    layers.forEach(layer => {
-      if (map.getLayer(layer.id)) return;
-
-      const indexInFull = allOrderedLayers.indexOf(layer.id);
-      const beforeId = allOrderedLayers
-        .slice(indexInFull + 1)
-        .find(id => map.getLayer(id))
-        || firstBaseSymbolId;
-
-      if (layer.type === 'piechart') return createCustomMarker('piechart', layer, map);
-      if (layer.cluster) return this.createClusterLayer(layer);
-      if (layer.advanced_style?.show_value_on_map?.type === 'fixed' && labelLayerTypes.has(layer.type)) {
-        return this.createLabelLayer(layer, beforeId);
-      }
-      return map.addLayer(layer, beforeId);
-    });
-  }
-
-  createLabelLayer (layer, beforeId) {
-    const { map } = this.props;
-    const { id, source, 'source-layer': sourceLayer } = layer;
-    const {
-      value: label,
-      font_size: labelSize = 12,
-      anchor: labelAnchor = 'center',
-      color: labelColor = '#000',
-      halo_color: labelHaloColor = '#fff',
-      offset_x: offsetX = 0,
-      offset_y: offsetY = 0,
-      placement: symbolPlacement = 'point',
-    } = layer.advanced_style.show_value_on_map;
-
-    const labelLayer = {
-      id: `${id}-label`,
-      type: 'symbol',
-      source,
-      'source-layer': sourceLayer,
-      layout: {
-        'symbol-placement': symbolPlacement,
-        'text-field': label,
-        'text-size': labelSize,
-        'text-anchor': labelAnchor,
-        'text-offset': [offsetX, offsetY],
-      },
-      paint: {
-        'text-color': labelColor,
-        'text-halo-color': labelHaloColor,
-        'text-halo-width': 1,
-      },
-    };
-    map.addLayer(layer, beforeId);
-    map.addLayer(labelLayer, beforeId);
-  }
-
-  createClusterLayer (layer) {
-    const { map, onClusterUpdate } = this.props;
-    map.on('zoomend', () => updateCluster(map, layer, onClusterUpdate));
-    map.on('moveend', () => updateCluster(map, layer, onClusterUpdate));
-    map.on('refreshCluster', () => updateCluster(map, layer, onClusterUpdate));
-    map.once('load', () => updateCluster(map, layer, onClusterUpdate));
-    updateCluster(map, layer, onClusterUpdate);
-    const listener = ({ isSourceLoaded }) => {
-      const { onMapUpdate } = this.props;
-      if (isSourceLoaded) {
-        onMapUpdate(map);
-        updateCluster(map, layer, onClusterUpdate);
-        map.off('sourcedata', listener);
-      }
-    };
-    map.on('sourcedata', listener);
-  }
-
-  removeLayers ({ sources = [], layers = [] }) {
-    const { map } = this.props;
-
-    layers.forEach(({ id }) => {
-      if (!map.getLayer(id)) return;
-      map.removeLayer(id);
-      if (map.getLayer(`${id}-label`)) map.removeLayer(`${id}-label`);
-    });
-    sources.forEach(({ id, ...sourceAttrs }) => {
-      if (!map.getSource(id)) return;
-      map.removeSource(id, sourceAttrs);
-    });
-  }
-
-  replaceLayers (prevCustomStyle, customStyle) {
-    const prevSources = prevCustomStyle.sources || [];
-    const nextSources = customStyle.sources || [];
-    const prevLayers = prevCustomStyle.layers || [];
-    const nextLayers = customStyle.layers || [];
-
-    const prevSourceIds = new Set(prevSources.map(s => s.id));
-    const nextSourceIds = new Set(nextSources.map(s => s.id));
-    const prevLayerIds = new Set(prevLayers.map(l => l.id));
-    const nextLayerIds = new Set(nextLayers.map(l => l.id));
-
-    const prevLayerById = new Map(prevLayers.map(l => [l.id, l]));
-
-    const deletedSources = prevSources.filter(s => !nextSourceIds.has(s.id));
-    const addedSources = nextSources.filter(s => !prevSourceIds.has(s.id));
-
-    const deletedLayers = prevLayers.filter(l => !nextLayerIds.has(l.id));
-    const addedLayers = nextLayers.filter(l => !prevLayerIds.has(l.id));
-    const updatedLayers = nextLayers.filter(l => {
-      const prev = prevLayerById.get(l.id);
-      return prev && prev !== l && JSON.stringify(prev) !== JSON.stringify(l);
-    });
-
-    if (deletedSources.length || deletedLayers.length || updatedLayers.length) {
-      this.removeLayers({ sources: deletedSources, layers: [...deletedLayers, ...updatedLayers] });
-    }
-
-    if (addedSources.length || addedLayers.length || updatedLayers.length) {
-      const allOrderedLayerIds = nextLayers.map(l => l.id);
-      this.addLayers(
-        { sources: addedSources, layers: [...updatedLayers, ...addedLayers] },
-        allOrderedLayerIds,
-      );
-    }
   }
 
   toggleRotate () {
@@ -414,7 +264,10 @@ export class MapComponent extends React.Component {
   }
 
   render () {
-    return null;
+    const { map, customStyle, renderLayers, onClusterUpdate, onMapUpdate } = this.props;
+    const { anchorId, styleVersion } = this.state;
+
+    return renderLayers({ map, customStyle, anchorId, styleVersion, onClusterUpdate, onMapUpdate });
   }
 }
 

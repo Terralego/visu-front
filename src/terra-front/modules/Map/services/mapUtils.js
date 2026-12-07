@@ -12,11 +12,6 @@ export const getRelatedLayers = (map, layerId) => {
     .filter(({ id }) => id.match(regexp) || id === `${layerId}-label`);
 };
 
-export function toggleLayerVisibility (map, layerId, visibility) {
-  getRelatedLayers(map, layerId)
-    .forEach(({ id }) => map.setLayoutProperty(id, 'visibility', visibility));
-}
-
 export function getOpacityProperty (type) {
   switch (type) {
     case 'background':
@@ -38,16 +33,6 @@ export function getOpacityProperty (type) {
     default:
       return null;
   }
-}
-
-export function setLayerOpacity (map, layerId, opacity) {
-  getRelatedLayers(map, layerId)
-    .forEach(layer => {
-      const property = getOpacityProperty(layer.type);
-      if (property) {
-        map.setPaintProperty(layer.id, property, opacity);
-      }
-    });
 }
 
 export function getLayerOpacity (map, layerId) {
@@ -237,9 +222,7 @@ export function fitZoom ({ feature, map, padding = 0 }) {
 
 export default {
   LAYER_TYPES_ORDER,
-  toggleLayerVisibility,
   getOpacityProperty,
-  setLayerOpacity,
   getInteractionsOnEvent,
   setInteractions,
   checkContraints,

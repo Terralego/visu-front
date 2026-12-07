@@ -30,7 +30,7 @@ const detailLayers = ({ id, type }, radius) => {
     },
   };
   const byType = { line: [line], circle: [circle], fill: [line, fill] };
-  return (byType[type] || []).map(layer => Object.assign({ id: detailLayerId(id, layer.type), beforeNext: true }, layer));
+  return (byType[type] || []).map(layer => Object.assign({ id: detailLayerId(id, layer.type) }, layer));
 };
 
 const tableLayers = ({ id, type }) => {
@@ -53,30 +53,14 @@ const tableLayers = ({ id, type }) => {
     Object.assign({ id: tableLayerId(id, layer.type === 'circle' ? 'fill' : layer.type) }, layer));
 };
 
-export const highlightLayersOf = (map, target, kind) => {
+export const highlightLayersOf = (target, kind) => {
   if (kind === TABLE) return tableLayers(target);
-  const radius = target.type === 'circle' ? map.getPaintProperty(target.id, 'circle-radius') : undefined;
+  const radius = target.type === 'circle' ? target.paint?.['circle-radius'] : undefined;
   return detailLayers(target, radius);
 };
 
-const nextLayerIdOf = (map, layerId) => {
-  const { layers } = map.getStyle();
-  return layers[layers.findIndex(({ id }) => id === layerId) + 1]?.id;
-};
-
-const ensureLayers = (map, target, kind) => {
-  const missing = highlightLayersOf(map, target, kind).filter(({ id }) => !map.getLayer(id));
-  if (!missing.length) return;
-  const nextLayerId = nextLayerIdOf(map, target.id);
-  missing.forEach(({ beforeNext, ...layer }) => map.addLayer({
-    ...layer,
-    source: target.source,
-    ...(target.sourceLayer && { 'source-layer': target.sourceLayer }),
-  }, beforeNext ? nextLayerId : undefined));
-};
-
 const hasLayers = (map, target, kind) =>
-  highlightLayersOf(map, target, kind).every(({ id }) => map.getLayer(id));
+  highlightLayersOf(target, kind).every(({ id }) => map.getLayer(id));
 
 export const wantedHighlights = (
   { details, tableSelection = {}, hover = {}, hoverColors = {} },
@@ -126,7 +110,6 @@ export const applyHighlights = (map, wanted) => {
         .forEach(id => map.removeFeatureState(featureOf(target, id), key));
 
       if (!ids.length) return;
-      ensureLayers(map, target, kind);
       ids.forEach(id => {
         const feature = featureOf(target, id);
         if (map.getFeatureState(feature)[key] !== want[id]) map.setFeatureState(feature, { [key]: want[id] });

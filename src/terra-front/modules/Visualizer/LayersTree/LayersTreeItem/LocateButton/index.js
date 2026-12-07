@@ -56,11 +56,22 @@ const LocateButton = ({
     return paddingValues;
   }, [isDetailsVisible, isTableActive, hasActiveWidget]);
 
+  const [, setStyleVersion] = React.useState(0);
+  const layerId = layer.layers?.[0];
+  const hasLayer = !!map?.getLayer(layerId);
+
+  React.useEffect(() => {
+    if (!map || hasLayer) return undefined;
+    const refresh = () => setStyleVersion(version => version + 1);
+    map.on('styledata', refresh);
+    return () => map.off('styledata', refresh);
+  }, [map, hasLayer]);
+
   if (!map || !extent) {
     return null;
   }
 
-  const { type } = map.getLayer(layer.layers[0]) || {};
+  const { type } = map.getLayer(layerId) || {};
 
   if (['raster', undefined].includes(type)) {
     return null;

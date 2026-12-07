@@ -18,6 +18,7 @@ const initialState = {
   hover: {},
   hoverColors: {},
   basemap: null,
+  tableExtent: null,
 };
 
 const devtoolsEnabled = typeof window !== 'undefined'
@@ -39,6 +40,7 @@ export const useLayersStore = create(devtools(set => ({
     hoverColors: change.highlightColor ? { ...hoverColors, [change.layerId]: change.highlightColor } : hoverColors,
   }), false, 'updateHover'),
   setBasemap: basemap => set({ basemap }, false, 'setBasemap'),
+  setTableExtent: tableExtent => set({ tableExtent }, false, 'setTableExtent'),
   reset: () => set(initialState, false, 'reset'),
 }), { name: 'layers store', enabled: devtoolsEnabled }));
 

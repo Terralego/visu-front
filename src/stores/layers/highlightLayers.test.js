@@ -1,6 +1,7 @@
 import {
   applyHighlights,
   displayedStateHighlights,
+  highlightLayersOf,
   stateKey,
   wantedHighlights,
 } from './highlightLayers';
@@ -53,19 +54,18 @@ describe('wantedHighlights', () => {
 });
 
 describe('applyHighlights', () => {
-  it('creates the highlight layers once and lights features by feature state', () => {
+  it('lights features by feature state without touching the style', () => {
     const map = fakeMap([target, { id: 'next', type: 'line' }]);
 
     applyHighlights(map, { aaa: { feature: { 2: 'red' } } });
-    applyHighlights(map, { aaa: { feature: { 2: 'red' } } });
 
-    expect(map.layers.map(({ id }) => id)).toEqual(['aaa', 'line-aaa-highlight', 'fill-aaa-highlight', 'next']);
+    expect(map.layers.map(({ id }) => id)).toEqual(['aaa', 'next']);
     expect(map.getFeatureState({ source: 'terra_1', sourceLayer: 'occ', id: '2' }))
       .toEqual({ [stateKey('feature', 'aaa')]: 'red' });
   });
 
   it('clears the features that are no longer wanted', () => {
-    const map = fakeMap([target]);
+    const map = fakeMap([target, ...highlightLayersOf(target, 'table')]);
     applyHighlights(map, { aaa: { table: { x: true, y: true } } });
     applyHighlights(map, { aaa: { table: { y: true } } });
 
@@ -73,7 +73,7 @@ describe('applyHighlights', () => {
   });
 
   it('lights the features again after the map lost its feature states', () => {
-    const map = fakeMap([target]);
+    const map = fakeMap([target, ...highlightLayersOf(target, 'feature')]);
     applyHighlights(map, { aaa: { feature: { 2: 'red' } } });
     Object.keys(map.states).forEach(key => delete map.states[key]);
 
@@ -81,5 +81,14 @@ describe('applyHighlights', () => {
     applyHighlights(map, { aaa: { feature: { 2: 'red' } } });
     expect(displayedStateHighlights(map, { aaa: { feature: ['2'], table: [] } }))
       .toEqual({ aaa: { feature: ['2'], table: [] } });
+  });
+});
+
+describe('highlightLayersOf', () => {
+  it('outlines and fills a fill layer for details, using the circle radius of a circle layer', () => {
+    expect(highlightLayersOf(target, 'feature').map(({ id, type }) => [id, type]))
+      .toEqual([['line-aaa-highlight', 'line'], ['fill-aaa-highlight', 'fill']]);
+    const [circle] = highlightLayersOf({ id: 'c', type: 'circle', paint: { 'circle-radius': 9 } }, 'feature');
+    expect(circle.paint['circle-radius']).toBe(9);
   });
 });

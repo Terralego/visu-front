@@ -1,4 +1,4 @@
-import { getPaintExpression, createClusterLayers, updateCluster, getClusteredFeatures } from './cluster';
+import { clusterFeatures, clusterStyle, getClusteredFeatures, getPaintExpression } from './cluster';
 
 it('should get paint expression', () => {
   expect(getPaintExpression([1, 2, 3], [4, 5, 6, 7])).toEqual([
@@ -10,404 +10,127 @@ it('should get paint expression', () => {
   ]);
 });
 
-it('should create cluster layers', () => {
-  const map = {
-    addLayer: vi.fn(),
-    addSource: vi.fn(),
-    getMaxZoom: vi.fn(() => 18),
-    getZoom: () => 4,
-  };
-  const layer = {
-    id: 'layer',
-    source: 'source',
-    'source-layer': 'source-layer',
-    cluster: {
-      radius: 25,
-      steps: [10, 20, 30, 40],
-      sizes: [1, 2, 3, 4, 5],
-      colors: ['red', 'blue', 'green', 'yellow', 'purple'],
-    },
-  };
-  createClusterLayers({
-    map,
-    layer,
-    index: 0,
+const layer = {
+  id: 'layer',
+  type: 'circle',
+  source: 'source',
+  'source-layer': 'source-layer',
+  paint: { 'circle-color': 'red' },
+  cluster: {
     radius: 25,
+    steps: [10, 20],
+    sizes: [1, 2, 3],
+    colors: ['red', 'blue', 'green'],
+  },
+};
+
+describe('clusterStyle', () => {
+  it('describes the ghost layer feeding the cluster with tiles', () => {
+    expect(clusterStyle(layer, 18).ghost).toEqual({
+      id: 'layer-cluster-data',
+      type: 'circle',
+      source: 'source',
+      'source-layer': 'source-layer',
+      minzoom: 0,
+      maxzoom: 24,
+      paint: { 'circle-color': 'transparent' },
+    });
   });
 
-  expect(map.addSource).toHaveBeenCalledWith('layer-cluster-source-0', {
-    type: 'geojson',
-    data: {
-      type: 'FeatureCollection',
-      features: [],
-    },
-    cluster: true,
-    clusterMaxZoom: 19,
-    clusterRadius: 25,
-    maxzoom: 19,
-  });
-
-  expect(map.addLayer).toHaveBeenCalledWith({
-    id: 'layer-0',
-    source: 'layer-cluster-source-0',
-    type: 'circle',
-    filter: ['has', 'point_count'],
-    paint: {
-      'circle-radius': [
-        'case',
-        ['<', ['get', 'point_count'], 10], 1,
-        ['<', ['get', 'point_count'], 20], 2,
-        ['<', ['get', 'point_count'], 30], 3,
-        ['<', ['get', 'point_count'], 40], 4,
-        5,
-      ],
-      'circle-color': [
-        'case',
-        ['<', ['get', 'point_count'], 10], 'red',
-        ['<', ['get', 'point_count'], 20], 'blue',
-        ['<', ['get', 'point_count'], 30], 'green',
-        ['<', ['get', 'point_count'], 40], 'yellow',
-        'purple',
-      ],
-      'circle-stroke-width': 5,
-      'circle-stroke-opacity': 0.4,
-      'circle-stroke-color': [
-        'case',
-        ['<', ['get', 'point_count'], 10], 'red',
-        ['<', ['get', 'point_count'], 20], 'blue',
-        ['<', ['get', 'point_count'], 30], 'green',
-        ['<', ['get', 'point_count'], 40], 'yellow',
-        'purple',
-      ],
-    },
-    minzoom: 0,
-    maxzoom: 24,
-  });
-
-  expect(map.addLayer).toHaveBeenCalledWith({
-    id: 'layer-unclustered-0',
-    source: 'layer-cluster-source-0',
-    type: 'circle',
-    filter: ['!', ['has', 'point_count']],
-    paint: {},
-    layout: {},
-    minzoom: 0,
-    maxzoom: 24,
-  });
-
-  expect(map.addLayer).toHaveBeenCalledWith({
-    id: 'layer-count-0',
-    source: 'layer-cluster-source-0',
-    type: 'symbol',
-    filter: ['has', 'point_count'],
-    layout: {
-      'text-field': '{point_count_abbreviated}',
-      'text-font': ['DIN Offc Pro Medium', 'Arial Unicode MS Bold'],
-      'text-size': [
-        'case',
-        ['<', ['get', 'point_count'], 10], 1,
-        ['<', ['get', 'point_count'], 20], 2,
-        ['<', ['get', 'point_count'], 30], 3,
-        ['<', ['get', 'point_count'], 40], 4,
-        5,
-      ],
-      'text-allow-overlap': true,
-    },
-    paint: {
-      'text-color': '#000000',
-    },
-    minzoom: 0,
-    maxzoom: 24,
-  });
-});
-
-it('should not update cluster if zoom is out of range', () => {
-  const map = {
-    getZoom: () => 4,
-    getLayer: () => true,
-    getSource: vi.fn(),
-    getMaxZoom: vi.fn(() => 18),
-    addSource: vi.fn(),
-    addLayer: vi.fn(),
-    querySourceFeatures: vi.fn(),
-  };
-
-  updateCluster(map, {
-    id: 'foo',
-    minzoom: 10,
-    cluster: {
-      radius: 25,
-      steps: [10, 20, 30, 40],
-      sizes: [1, 2, 3, 4, 5],
-      colors: ['red', 'blue', 'green', 'yellow', 'purple'],
-      font: {
-        family: ['Comic Sans MS'],
-        color: 'red',
-      },
+  it('describes one geojson source and its three layers for a single radius', () => {
+    const { groups: [group, ...others] } = clusterStyle(layer, 18);
+    expect(others).toEqual([]);
+    expect(group.source).toEqual({
+      id: 'layer-cluster-source-0',
+      type: 'geojson',
+      cluster: true,
+      clusterMaxZoom: 19,
+      clusterRadius: 25,
+      maxzoom: 19,
+    });
+    const [clustered, unclustered, count] = group.layers;
+    expect(clustered).toMatchObject({
+      id: 'layer-0',
+      type: 'circle',
+      source: 'layer-cluster-source-0',
+      filter: ['has', 'point_count'],
       paint: {
-        'circle-pitch-scale': 'map',
+        'circle-radius': getPaintExpression([10, 20], [1, 2, 3]),
+        'circle-color': getPaintExpression([10, 20], ['red', 'blue', 'green']),
+        'circle-stroke-width': 5,
       },
-    },
-    paint: {
-      'circle-color': 'red',
-    },
-  });
-  expect(map.querySourceFeatures).not.toHaveBeenCalled();
-});
-
-it('should create cluster layers with custom paint', () => {
-  const map = {
-    addLayer: vi.fn(),
-    addSource: vi.fn(),
-    getMaxZoom: vi.fn(() => 18),
-    getZoom: () => 4,
-  };
-  const layer = {
-    id: 'layer',
-    source: 'source',
-    'source-layer': 'source-layer',
-    cluster: {
-      radius: 25,
-      steps: [10, 20, 30, 40],
-      sizes: [1, 2, 3, 4, 5],
-      colors: ['red', 'blue', 'green', 'yellow', 'purple'],
-      font: {
-        family: ['Comic Sans MS'],
-        color: 'red',
-      },
-      paint: {
-        'circle-pitch-scale': 'map',
-      },
-    },
-    paint: {
-      'circle-color': 'red',
-    },
-  };
-  createClusterLayers({
-    map,
-    layer,
-    index: 0,
-    radius: 25,
+      minzoom: 0,
+      maxzoom: 24,
+    });
+    expect(unclustered).toMatchObject({
+      id: 'layer-unclustered-0',
+      type: 'circle',
+      source: 'layer-cluster-source-0',
+      filter: ['!', ['has', 'point_count']],
+      paint: { 'circle-color': 'red' },
+    });
+    expect(count).toMatchObject({
+      id: 'layer-count-0',
+      type: 'symbol',
+      layout: { 'text-field': '{point_count_abbreviated}', 'text-font': ['DIN Offc Pro Medium', 'Arial Unicode MS Bold'] },
+      paint: { 'text-color': '#000000' },
+    });
   });
 
-  expect(map.addSource).toHaveBeenCalledWith('layer-cluster-source-0', {
-    type: 'geojson',
-    data: {
-      type: 'FeatureCollection',
-      features: [],
-    },
-    cluster: true,
-    clusterMaxZoom: 19,
-    clusterRadius: 25,
-    maxzoom: 19,
+  it('uses the custom font, paint and source filter', () => {
+    const { groups: [{ source, layers: [clustered, , count] }] } = clusterStyle({
+      ...layer,
+      filter: ['==', 'a', 1],
+      cluster: { ...layer.cluster, font: { family: ['Noto'], color: 'pink' }, paint: { 'circle-pitch-scale': 'map' } },
+    });
+    expect(source.filter).toEqual(['==', 'a', 1]);
+    expect(clustered.paint['circle-pitch-scale']).toBe('map');
+    expect(count.layout['text-font']).toEqual(['Noto']);
+    expect(count.paint['text-color']).toBe('pink');
   });
 
-  expect(map.addLayer).toHaveBeenCalledWith({
-    id: 'layer-0',
-    source: 'layer-cluster-source-0',
-    type: 'circle',
-    filter: ['has', 'point_count'],
-    paint: {
-      'circle-pitch-scale': 'map',
-      'circle-radius': [
-        'case',
-        ['<', ['get', 'point_count'], 10], 1,
-        ['<', ['get', 'point_count'], 20], 2,
-        ['<', ['get', 'point_count'], 30], 3,
-        ['<', ['get', 'point_count'], 40], 4,
-        5,
-      ],
-      'circle-color': [
-        'case',
-        ['<', ['get', 'point_count'], 10], 'red',
-        ['<', ['get', 'point_count'], 20], 'blue',
-        ['<', ['get', 'point_count'], 30], 'green',
-        ['<', ['get', 'point_count'], 40], 'yellow',
-        'purple',
-      ],
-      'circle-stroke-width': 5,
-      'circle-stroke-opacity': 0.4,
-      'circle-stroke-color': [
-        'case',
-        ['<', ['get', 'point_count'], 10], 'red',
-        ['<', ['get', 'point_count'], 20], 'blue',
-        ['<', ['get', 'point_count'], 30], 'green',
-        ['<', ['get', 'point_count'], 40], 'yellow',
-        'purple',
-      ],
-    },
-    minzoom: 0,
-    maxzoom: 24,
-  });
-
-  expect(map.addLayer).toHaveBeenCalledWith({
-    id: 'layer-unclustered-0',
-    source: 'layer-cluster-source-0',
-    type: 'circle',
-    filter: ['!', ['has', 'point_count']],
-    paint: {
-      'circle-color': 'red',
-    },
-    layout: {},
-    minzoom: 0,
-    maxzoom: 24,
-  });
-
-  expect(map.addLayer).toHaveBeenCalledWith({
-    id: 'layer-count-0',
-    source: 'layer-cluster-source-0',
-    type: 'symbol',
-    filter: ['has', 'point_count'],
-    layout: {
-      'text-field': '{point_count_abbreviated}',
-      'text-font': ['Comic Sans MS'],
-      'text-size': [
-        'case',
-        ['<', ['get', 'point_count'], 10], 1,
-        ['<', ['get', 'point_count'], 20], 2,
-        ['<', ['get', 'point_count'], 30], 3,
-        ['<', ['get', 'point_count'], 40], 4,
-        5,
-      ],
-      'text-allow-overlap': true,
-    },
-    paint: {
-      'text-color': 'red',
-    },
-    minzoom: 0,
-    maxzoom: 24,
+  it('creates one group per radius with its own zoom range', () => {
+    const { groups } = clusterStyle({
+      ...layer,
+      cluster: { ...layer.cluster, radius: [{ value: 25, maxzoom: 16 }, { value: 10, minzoom: 16 }] },
+    });
+    expect(groups.map(({ source }) => [source.id, source.clusterRadius])).toEqual([
+      ['layer-cluster-source-0', 25],
+      ['layer-cluster-source-1', 10],
+    ]);
+    expect(groups.map(({ layers: [clustered] }) => [clustered.minzoom, clustered.maxzoom])).toEqual([[0, 16], [16, 24]]);
   });
 });
 
-it('should update cluster first time with single radius', () => {
-  const sourceMock = {
-    setData: vi.fn(),
-  };
-  const map = {
-    addLayer: vi.fn(),
-    addSource: vi.fn(),
-    getMaxZoom: vi.fn(() => 18),
-    getLayer: vi.fn(() => {}),
-    getSource: vi.fn(() => sourceMock),
-    querySourceFeatures: vi.fn(() => []),
-    getZoom: () => 4,
-  };
-  const layer = {
-    id: 'layer',
-    source: 'source',
-    'source-layer': 'source-layer',
-    cluster: {
-      radius: 25,
-      steps: [10, 20, 30, 40],
-      sizes: [1, 2, 3, 4, 5],
-      colors: ['red', 'blue', 'green', 'yellow', 'purple'],
-    },
-  };
-  const onClusterUpdate = vi.fn(() => []);
-
-  updateCluster(map, layer, onClusterUpdate);
-
-  expect(map.getLayer).toHaveBeenCalledWith('layer-cluster-data');
-  expect(map.addLayer).toHaveBeenCalledWith({
-    id: 'layer-cluster-data',
-    type: 'circle',
-    source: 'source',
-    'source-layer': 'source-layer',
-    paint: {
-      'circle-color': 'transparent',
-    },
-    minzoom: 0,
-    maxzoom: 24,
+describe('clusterFeatures', () => {
+  const mapWith = (zoom, ids) => ({
+    getZoom: () => zoom,
+    querySourceFeatures: vi.fn(() => ids.map(id => ({ properties: { _id: id } }))),
   });
-  expect(map.getSource).toHaveBeenCalledTimes(2);
-  expect(map.getSource).toHaveBeenCalledWith('layer-cluster-source-0');
-  expect(sourceMock.setData).toHaveBeenCalledWith({
-    type: 'FeatureCollection',
-    features: [],
+
+  it('returns null out of the layer zoom range', () => {
+    const map = mapWith(4, []);
+    expect(clusterFeatures(map, { ...layer, minzoom: 10 })).toBeNull();
+    expect(map.querySourceFeatures).not.toHaveBeenCalled();
   });
-  expect(onClusterUpdate).toHaveBeenCalledWith({
-    features: [],
-    layer: 'layer',
-    source: 'source',
-    sourceLayer: 'source-layer',
+
+  it('deduplicates the source features and passes them through onClusterUpdate', () => {
+    const map = mapWith(4, [1, 2, 1, 3]);
+    const onClusterUpdate = vi.fn(({ features }) => features.slice(1));
+    expect(clusterFeatures(map, { id: 'foo', source: 'bar', 'source-layer': 'baz', cluster: {} }, onClusterUpdate))
+      .toEqual([{ properties: { _id: 2 } }, { properties: { _id: 3 } }]);
+    expect(map.querySourceFeatures).toHaveBeenCalledWith('bar', { sourceLayer: 'baz' });
+    expect(onClusterUpdate).toHaveBeenCalledWith({
+      layer: 'foo',
+      source: 'bar',
+      sourceLayer: 'baz',
+      features: [1, 2, 3].map(id => ({ properties: { _id: id } })),
+    });
   });
-});
 
-it('should update cluster next time', () => {
-  const layerMock = {};
-  const sourceMock = {
-    setData: vi.fn(),
-  };
-  const map = {
-    addLayer: vi.fn(),
-    addSource: vi.fn(),
-    getMaxZoom: vi.fn(() => 18),
-    // Return
-    getLayer: vi.fn(() => layerMock),
-    getSource: vi.fn(() => sourceMock),
-    querySourceFeatures: vi.fn(() => []),
-    getZoom: () => 4,
-  };
-  const layer = {
-    id: 'layer',
-    source: 'source',
-    'source-layer': 'source-layer',
-    cluster: {
-      radius: 25,
-      steps: [10, 20, 30, 40],
-      sizes: [1, 2, 3, 4, 5],
-      colors: ['red', 'blue', 'green', 'yellow', 'purple'],
-    },
-  };
-
-  updateCluster(map, layer);
-
-  expect(map.addLayer).not.toHaveBeenCalled();
-});
-
-it('should update cluster with many radius', () => {
-  const sourcesMock = {};
-  const map = {
-    addLayer: vi.fn(),
-    addSource: vi.fn(),
-    getMaxZoom: vi.fn(() => 18),
-    getLayer: vi.fn(() => ({})),
-    getSource: vi.fn(source => {
-      if (!sourcesMock[source]) {
-        sourcesMock[source] = {
-          setData: vi.fn(),
-        };
-        return undefined;
-      }
-      return sourcesMock[source];
-    }),
-    querySourceFeatures: vi.fn(() => []),
-    getZoom: () => 4,
-  };
-  const layer = {
-    id: 'layer',
-    source: 'source',
-    'source-layer': 'source-layer',
-    cluster: {
-      radius: [{
-        value: 25,
-        maxzoom: 16,
-      }, {
-        value: 10,
-        minzoom: 16,
-      }],
-      steps: [10, 20, 30, 40],
-      sizes: [1, 2, 3, 4, 5],
-      colors: ['red', 'blue', 'green', 'yellow', 'purple'],
-    },
-  };
-  const onClusterUpdate = vi.fn(() => []);
-
-  updateCluster(map, layer, onClusterUpdate);
-
-  expect(map.getSource).toHaveBeenCalledTimes(4);
-  expect(map.getSource).toHaveBeenCalledWith('layer-cluster-source-0');
-  expect(map.getSource).toHaveBeenCalledWith('layer-cluster-source-1');
+  it('falls back to an empty list when onClusterUpdate returns nothing', () => {
+    expect(clusterFeatures(mapWith(4, [1]), layer, () => undefined)).toEqual([]);
+  });
 });
 
 it('should get clustered features', async () => {
@@ -451,53 +174,4 @@ it('should get clustered features', async () => {
     },
   });
   expect(noFeaturesFound).toBeNull();
-});
-
-it('should dedpuplicate features on update', () => {
-  const map = {
-    getZoom: () => 4,
-    getLayer: () => true,
-    getSource: () => ({
-      setData () {},
-    }),
-    getMaxZoom: vi.fn(() => 18),
-    querySourceFeatures: () => [1, 2, 1, 3, 1, 5].map(id => ({
-      properties: {
-        _id: id,
-      },
-    })),
-  };
-  const layer = {
-    id: 'foo',
-    source: 'bar',
-    'source-layer': 'foobar',
-    cluster: {
-      radius: 10,
-    },
-  };
-  const onClusterUpdate = vi.fn(() => []);
-  updateCluster(map, layer, onClusterUpdate);
-
-  expect(onClusterUpdate).toHaveBeenCalledWith({
-    features: [{
-      properties: {
-        _id: 1,
-      },
-    }, {
-      properties: {
-        _id: 2,
-      },
-    }, {
-      properties: {
-        _id: 3,
-      },
-    }, {
-      properties: {
-        _id: 5,
-      },
-    }],
-    layer: 'foo',
-    source: 'bar',
-    sourceLayer: 'foobar',
-  });
 });

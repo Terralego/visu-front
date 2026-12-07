@@ -1,8 +1,6 @@
 import {
   getRelatedLayers,
-  toggleLayerVisibility,
   getOpacityProperty,
-  setLayerOpacity,
   getInteractionsOnEvent,
   setInteractions,
   checkContraints,
@@ -88,23 +86,6 @@ it('should get all layers related to main one', () => {
   }]);
 });
 
-it('should toggle layer visibility', () => {
-  const map = {
-    setLayoutProperty: vi.fn(),
-    getStyle,
-  };
-  toggleLayerVisibility(map, 'foo', 'visible');
-  expect(map.setLayoutProperty).toHaveBeenCalledWith('foo', 'visibility', 'visible');
-  map.setLayoutProperty.mockClear();
-  toggleLayerVisibility(map, 'foo', 'none');
-  expect(map.setLayoutProperty).toHaveBeenCalledWith('foo', 'visibility', 'none');
-  map.setLayoutProperty.mockClear();
-  toggleLayerVisibility(map, 'layer', 'visible');
-  expect(map.setLayoutProperty).toHaveBeenCalledWith('layer-0', 'visibility', 'visible');
-  expect(map.setLayoutProperty).toHaveBeenCalledWith('layer-unclustered-0', 'visibility', 'visible');
-  expect(map.setLayoutProperty).toHaveBeenCalledWith('layer-count-0', 'visibility', 'visible');
-});
-
 it('should get opacity property', () => {
   expect(getOpacityProperty('background')).toBe('background-opacity');
   expect(getOpacityProperty('fill')).toBe('fill-opacity');
@@ -115,19 +96,6 @@ it('should get opacity property', () => {
   expect(getOpacityProperty('fill-extrusion')).toBe('fill-extrusion-opacity');
   expect(getOpacityProperty('heatmap')).toBe('heatmap-opacity');
   expect(getOpacityProperty('foo')).toBe(null);
-});
-
-it('should set layer opacity', () => {
-  const map = {
-    setPaintProperty: vi.fn(),
-    getStyle,
-  };
-  setLayerOpacity(map, 'foo', 0);
-  expect(map.setPaintProperty).toHaveBeenCalledWith('foo', 'fill-opacity', 0);
-  map.setPaintProperty.mockClear();
-
-  setLayerOpacity(map, 'bar', 1);
-  expect(map.setPaintProperty).not.toHaveBeenCalled();
 });
 
 it('should get interaction on event', () => {

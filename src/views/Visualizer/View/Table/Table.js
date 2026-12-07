@@ -12,6 +12,7 @@ import { fetchTableData, fetchGeometriesByIds, getExtent } from './tableService'
 import HeaderMui from './HeaderMui';
 import DataTable from '../DataTable';
 import { useTableSelection } from '../../../../contexts/TableSelectionContext';
+import { useLayersStore } from '../../../../stores/layers/store';
 
 import './styles.scss';
 
@@ -403,99 +404,31 @@ const DataTableMui = ({
   }, [displayedLayer, map, visibleBoundingBox]);
 
   useEffect(() => {
-    if (!map) return;
-
-    const extentSourceId = 'extent-indicator-source';
-    const extentLayerId = 'extent-indicator-layer';
-    const padding = 2;
-
-    const updateExtentRect = () => {
-      if (!extent || !visibleBoundingBox) return;
-
-      const paddedBbox = {
-        ...visibleBoundingBox,
-        left: visibleBoundingBox.left + padding,
-        top: visibleBoundingBox.top + padding,
-        width: visibleBoundingBox.width - (padding * 2),
-        height: visibleBoundingBox.height - (padding * 2),
-      };
-
-      const [[lngMin, latMax], [lngMax, latMin]] = getExtent(map, paddedBbox);
-
-      const source = map.getSource(extentSourceId);
-      if (source) {
-        source.setData({
-          type: 'Feature',
-          properties: {},
-          geometry: {
-            type: 'Polygon',
-            coordinates: [[
-              [lngMin, latMin],
-              [lngMax, latMin],
-              [lngMax, latMax],
-              [lngMin, latMax],
-              [lngMin, latMin],
-            ]],
-          },
-        });
-      }
-    };
-
-    const cleanup = () => {
-      map.off('moveend', updateExtentRect);
-      if (map.getLayer(extentLayerId)) map.removeLayer(extentLayerId);
-      if (map.getSource(extentSourceId)) map.removeSource(extentSourceId);
-    };
-
-    if (extent && visibleBoundingBox) {
-      cleanup();
-
-      const paddedBbox = {
-        ...visibleBoundingBox,
-        left: visibleBoundingBox.left + padding,
-        top: visibleBoundingBox.top + padding,
-        width: visibleBoundingBox.width - (padding * 2),
-        height: visibleBoundingBox.height - (padding * 2),
-      };
-
-      const [[lngMin, latMax], [lngMax, latMin]] = getExtent(map, paddedBbox);
-
-      map.addSource(extentSourceId, {
-        type: 'geojson',
-        data: {
-          type: 'Feature',
-          properties: {},
-          geometry: {
-            type: 'Polygon',
-            coordinates: [[
-              [lngMin, latMin],
-              [lngMax, latMin],
-              [lngMax, latMax],
-              [lngMin, latMax],
-              [lngMin, latMin],
-            ]],
-          },
-        },
-      });
-
-      map.addLayer({
-        id: extentLayerId,
-        type: 'line',
-        source: extentSourceId,
-        paint: {
-          'line-color': '#000000',
-          'line-width': 3,
-          'line-dasharray': [4, 2],
-          'line-opacity': 0.4,
-        },
-      });
-
-      map.on('moveend', updateExtentRect);
-    } else {
-      cleanup();
+    const { setTableExtent } = useLayersStore.getState();
+    if (!map || !extent || !visibleBoundingBox) {
+      setTableExtent(null);
+      return undefined;
     }
 
-    return cleanup;
+    const padding = 2;
+    const updateExtentRect = () => {
+      const [[lngMin, latMax], [lngMax, latMin]] = getExtent(map, {
+        ...visibleBoundingBox,
+        left: visibleBoundingBox.left + padding,
+        top: visibleBoundingBox.top + padding,
+        width: visibleBoundingBox.width - (padding * 2),
+        height: visibleBoundingBox.height - (padding * 2),
+      });
+      setTableExtent([[lngMin, latMin], [lngMax, latMin], [lngMax, latMax], [lngMin, latMax], [lngMin, latMin]]);
+    };
+
+    updateExtentRect();
+    map.on('moveend', updateExtentRect);
+
+    return () => {
+      map.off('moveend', updateExtentRect);
+      setTableExtent(null);
+    };
   }, [extent, map, visibleBoundingBox]);
 
   const openFeatureDetails = useCallback(featureId => {

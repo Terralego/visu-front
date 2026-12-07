@@ -71,6 +71,7 @@ import { useLayersStore } from '../../../stores/layers/store';
 import { nodeKey } from '../../../stores/layers/stateHelpers';
 import { LayersStoreDebug, isLayersDebugEnabled } from '../../../stores/layers/LayersStoreDebug';
 import { LayersStoreApplicator } from '../../../stores/layers/LayersStoreApplicator';
+import { StoreLayers } from '../../../stores/layers/StoreLayers';
 import {
   buildInitialStateFromUrl,
   detailsFeatureOf,
@@ -255,9 +256,7 @@ export class Visualizer extends React.Component {
     }
 
     if (map !== prevMap) {
-      if (this.isSearching) {
-        this.debouncedSearchQuery();
-      }
+      this.debouncedSearchQuery();
       this.resetMapFilters();
     }
 
@@ -459,6 +458,11 @@ export class Visualizer extends React.Component {
   onMapUpdate = () => {
     // Add a class to the body for easier automatic tools detection
     document.body.classList.add('tiles-isloaded');
+  };
+
+  renderMapLayers = props => {
+    const { view: { layersTree } } = this.props;
+    return <StoreLayers {...props} layersTree={layersTree} />;
   };
 
   onStyleChange = () => {
@@ -1064,8 +1068,6 @@ export class Visualizer extends React.Component {
                       <LayersStoreUrlWriter layersTree={layersTree} treeHidden={!isLayersTreeVisible} />
                       <LayersStoreApplicator
                         map={map}
-                        layersTree={layersTree}
-                        customStyleLayers={mapProps?.customStyle?.layers}
                         hideHighlights={!!(declarationLocation?.lng && declarationLocation?.lat)}
                       />
                       {isLayersDebugEnabled() && (
@@ -1172,6 +1174,7 @@ export class Visualizer extends React.Component {
               onMapUpdate={onMapUpdate}
               onStyleChange={onStyleChange}
               onClusterUpdate={onClusterUpdate}
+              renderLayers={this.renderMapLayers}
               translate={t}
               locale={mapLocale}
               controls={controls}
