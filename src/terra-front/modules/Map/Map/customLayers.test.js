@@ -1,5 +1,4 @@
 import {
-  carryDrawLayers,
   declaredLayers,
   firstSymbolId,
   inlineSourcesOf,
@@ -66,29 +65,6 @@ describe('firstSymbolId', () => {
   it('returns the first symbol layer id', () => {
     expect(firstSymbolId([{ id: 'bg', type: 'background' }, { id: 'l', type: 'symbol' }])).toBe('l');
     expect(firstSymbolId([{ id: 'bg', type: 'background' }])).toBeUndefined();
-  });
-});
-
-describe('carryDrawLayers', () => {
-  const previous = {
-    sources: { base: {}, custom: { type: 'vector' }, 'mapbox-gl-draw-cold': { type: 'geojson' } },
-    layers: [
-      { id: 'bg', type: 'background' },
-      { id: 'mine', type: 'fill', source: 'custom' },
-      { id: 'gl-draw-line', type: 'line', source: 'mapbox-gl-draw-cold' },
-    ],
-  };
-  const next = { sources: { other: {} }, layers: [{ id: 'raster', type: 'raster' }] };
-
-  it('keeps only the measure tool sources and layers, on top of the next style', () => {
-    const carried = carryDrawLayers(previous, next);
-    expect(Object.keys(carried.sources)).toEqual(['other', 'mapbox-gl-draw-cold']);
-    expect(carried.layers.map(({ id }) => id)).toEqual(['raster', 'gl-draw-line']);
-  });
-
-  it('returns the next style untouched without a previous style or a measure tool', () => {
-    expect(carryDrawLayers(undefined, next)).toBe(next);
-    expect(carryDrawLayers({ sources: { custom: {} }, layers: [] }, next)).toBe(next);
   });
 });
 

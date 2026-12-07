@@ -2,16 +2,11 @@ import React from 'react';
 import mapBoxGl from 'maplibre-gl';
 import PropTypes from 'prop-types';
 import 'maplibre-gl/dist/maplibre-gl.css';
-import MapboxDraw from '@mapbox/mapbox-gl-draw/dist/mapbox-gl-draw';
 
 import { LAYER_TYPES_ORDER } from '../services/mapUtils';
 
 import CustomStyleLayers from './CustomStyleLayers';
-import { carryDrawLayers, firstSymbolId } from './customLayers';
-
-import MeasureControl from './components/MeasureControl';
-
-import translateMock from '../../../utils/translate';
+import { firstSymbolId } from './customLayers';
 
 import './Map.scss';
 
@@ -22,7 +17,6 @@ export const CONTROLS_BOTTOM_RIGHT = 'bottom-right';
 
 export const CONTROL_ATTRIBUTION = 'AttributionControl';
 export const CONTROL_SCALE = 'ScaleControl';
-export const CONTROL_MEASURE = 'MeasureControl';
 
 export const ADVANCED_TYPES = ['pie-chart'];
 
@@ -33,8 +27,6 @@ export const DEFAULT_CONTROLS = [{
   control: CONTROL_SCALE,
   position: CONTROLS_BOTTOM_LEFT,
 }];
-
-const defaultTranslate = translateMock();
 
 export class MapComponent extends React.Component {
   static propTypes = {
@@ -57,7 +49,6 @@ export class MapComponent extends React.Component {
         PropTypes.oneOf([
           CONTROL_ATTRIBUTION,
           CONTROL_SCALE,
-          CONTROL_MEASURE,
         ]),
         PropTypes.shape({
           onAdd: PropTypes.func,
@@ -112,7 +103,6 @@ export class MapComponent extends React.Component {
     }),
     onBackgroundChange: PropTypes.func,
     renderLayers: PropTypes.func,
-    translate: PropTypes.func,
   };
 
   static defaultProps = {
@@ -125,7 +115,6 @@ export class MapComponent extends React.Component {
     onBackgroundChange () {},
     renderLayers: props => <CustomStyleLayers {...props} />,
     controls: DEFAULT_CONTROLS,
-    translate: defaultTranslate,
   };
 
   controls = [];
@@ -188,9 +177,9 @@ export class MapComponent extends React.Component {
     this.toggleRotate();
   }
 
-  prepareStyle = (previous, next) => {
+  prepareStyle = (_previous, next) => {
     this.setState({ anchorId: firstSymbolId(next.layers) });
-    return carryDrawLayers(previous, next);
+    return next;
   };
 
   backgroundChanged (backgroundStyle) {
@@ -209,7 +198,7 @@ export class MapComponent extends React.Component {
   }
 
   resetControls () {
-    const { controls, map, translate } = this.props;
+    const { controls, map } = this.props;
 
     // Remove all previous controls
     this.controls.forEach(control => map.removeControl(control));
@@ -217,48 +206,17 @@ export class MapComponent extends React.Component {
 
     // Add new controls
     controls.forEach(({ position, control, ...params }) => {
-      switch (control) {
-        case CONTROL_MEASURE: {
-          const controlInstance = new MeasureControl();
-          this.controls.push(controlInstance);
+      const controlInstance = typeof control === 'string'
+        ? new mapBoxGl[control]({ ...params })
+        : control;
+      const { disabled } = params;
+      this.controls.push(controlInstance);
+      map.addControl(controlInstance, position);
 
-          // Make sure only one instance of MapboxDraw, to avoid conflict
-          if (!this.draw) {
-            const drawSettings = {
-              keybindings: false,
-              boxSelect: false,
-              displayControlsDefault: false,
-            };
+      const { _container: container } = controlInstance;
 
-            const { drawStyles = [] } = params;
-            if (drawStyles.length > 1) {
-              drawSettings.styles = drawStyles;
-            }
-            this.draw = new MapboxDraw(drawSettings);
-            // Enable mapbox draw without adding control
-            this.draw.onAdd(map);
-          }
-
-          map.addControl(controlInstance, position);
-          map.on('draw.modechange', () => controlInstance.renderContainer(this.draw, translate));
-          map.once('draw.render', () => controlInstance.renderContainer(this.draw, translate));
-          map.on('draw.update', () => controlInstance.renderContainer(this.draw, translate));
-          break;
-        }
-        default: {
-          const controlInstance = typeof control === 'string'
-            ? new mapBoxGl[control]({ ...params })
-            : control;
-          const { disabled } = params;
-          this.controls.push(controlInstance);
-          map.addControl(controlInstance, position);
-
-          const { _container: container } = controlInstance;
-
-          if (disabled && container) {
-            container.classList.add('maplibregl-ctrl--disabled');
-          }
-        }
+      if (disabled && container) {
+        container.classList.add('maplibregl-ctrl--disabled');
       }
     });
   }

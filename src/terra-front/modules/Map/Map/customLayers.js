@@ -76,20 +76,3 @@ export const withBeforeIds = (entries, anchorId) => {
 };
 
 export const firstSymbolId = (layers = []) => layers.find(({ type }) => type === 'symbol')?.id;
-
-const DRAW_SOURCE_PREFIX = 'mapbox-gl-draw';
-
-export const carryDrawLayers = (previous, next) => {
-  if (!previous) return next;
-  const drawSources = Object.fromEntries(
-    Object.entries(previous.sources).filter(([id]) => id.startsWith(DRAW_SOURCE_PREFIX)),
-  );
-  if (!Object.keys(drawSources).length) return next;
-  const drawLayers = previous.layers.filter(({ source }) => source in drawSources);
-
-  return {
-    ...next,
-    sources: { ...next.sources, ...drawSources },
-    layers: [...next.layers, ...drawLayers],
-  };
-};

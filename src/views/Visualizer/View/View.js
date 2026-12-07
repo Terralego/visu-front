@@ -2,11 +2,9 @@ import { Classes } from '@blueprintjs/core';
 import withDeviceSize from '@terralego/core/hoc/withDeviceSize';
 import {
   CONTROL_ATTRIBUTION,
-  CONTROL_MEASURE,
   CONTROL_SCALE,
   CONTROLS_BOTTOM_LEFT,
   CONTROLS_BOTTOM_RIGHT,
-  CONTROLS_TOP_LEFT,
 } from '@terralego/core/modules/Map';
 import InteractiveMap, {
   INTERACTION_DISPLAY_TOOLTIP,
@@ -39,7 +37,6 @@ import searchService, {
 import LayersTreeProps from '@terralego/core/modules/Visualizer/types/Layer';
 import classnames from 'classnames';
 import debounce from 'debounce';
-import memoize from 'memoize-one';
 import PropTypes from 'prop-types';
 import React from 'react';
 import { withRouter } from 'react-router-dom';
@@ -88,24 +85,16 @@ const LayersTreeGroupProps = PropTypes.shape({
 });
 
 
-const getControls = memoize(
-  (measureControl, measureDrawStyles) =>
-    [
-      {
-        control: CONTROL_ATTRIBUTION,
-        position: CONTROLS_BOTTOM_RIGHT,
-      },
-      {
-        control: CONTROL_SCALE,
-        position: CONTROLS_BOTTOM_LEFT,
-      },
-      measureControl && {
-        control: CONTROL_MEASURE,
-        position: CONTROLS_TOP_LEFT,
-        drawStyles: measureDrawStyles,
-      },
-    ].filter(Boolean),
-);
+const CONTROLS = [
+  {
+    control: CONTROL_ATTRIBUTION,
+    position: CONTROLS_BOTTOM_RIGHT,
+  },
+  {
+    control: CONTROL_SCALE,
+    position: CONTROLS_BOTTOM_LEFT,
+  },
+];
 
 const nullObj = {};
 
@@ -893,7 +882,6 @@ export class Visualizer extends React.Component {
       settings: {
         credits,
         frontendTools: {
-          measureControl: { enable: measureControl, styles: measureDrawStyles } = {},
           searchInLayers: layersEnable,
           searchInLocations: { enable: locationsEnable, searchProvider } = {},
         } = {},
@@ -971,7 +959,7 @@ export class Visualizer extends React.Component {
       activeLayers: activeAndSearchableLayers,
     });
 
-    const controls = getControls(measureControl, measureDrawStyles);
+    const controls = CONTROLS;
 
     const search = displaySearchInMap
       ? {
