@@ -1,20 +1,18 @@
 import {
   initLayersStateAction,
-  setLayerStateAction,
   filterLayersFromLayersState,
   hasTable,
   hasWidget,
   layersTreeStatesHaveChanged,
   isCluster,
-  filterFeatures,
-  resetFilters,
+  filterFromFeatureIds,
   sortCustomLayers,
   AUTOCOMPLETE_SIZE,
   buildValuesPatterns,
   fetchPropertyValues,
   fetchPropertyRange,
   layersTreeToStory,
-  INITIAL_FILTERS,
+  layerToLoad,
 } from './layersTreeUtils';
 import search from './search';
 
@@ -178,15 +176,6 @@ it('should let matching url layers override the default states', () => {
   expect(layersTreeState.get(layersTree[0]).active).toBe(false);
 });
 
-it('should not mutate the previous states when a table is activated', () => {
-  const previous = initLayersStateAction(layersTree);
-  const snapshot = JSON.stringify(Array.from(previous.values()));
-
-  setLayerStateAction(layersTree[0], { table: true }, previous);
-
-  expect(JSON.stringify(Array.from(previous.values()))).toBe(snapshot);
-});
-
 it('should not mutate the layers tree config', () => {
   const tree = [{
     label: 'a',
@@ -201,72 +190,6 @@ it('should not mutate the layers tree config', () => {
   initLayersStateAction(tree, { layers: ['layerB'] });
 
   expect(JSON.stringify(tree)).toBe(before);
-});
-
-
-it('should set layer state', () => {
-  const newLayersTreeState = setLayerStateAction(
-    layersTree[3].layers[0],
-    { active: true, table: true },
-    initialLayersTreeState,
-  );
-  expect(newLayersTreeState).not.toBe(initialLayersTreeState);
-  expect(newLayersTreeState.get(layersTree[3].layers[0])).toEqual({
-    active: true,
-    opacity: 1,
-    table: true,
-  });
-});
-
-it('should reset layer state', () => {
-  const layer = {};
-  const state = new Map();
-  state.set(layer, { foo: 'bar' });
-  expect(setLayerStateAction(
-    layer,
-    { active: true },
-    state,
-  ).get(layer)).toEqual({ active: true, foo: 'bar' });
-
-  expect(setLayerStateAction(
-    layer,
-    { active: true },
-    state,
-    true,
-  ).get(layer)).toEqual({ active: true });
-});
-
-it('should set layer state and initial sublayers', () => {
-  const newLayersTreeState1 = setLayerStateAction(
-    layersTree[0],
-    { active: false, table: false },
-    initialLayersTreeState,
-  );
-  expect(newLayersTreeState1).not.toBe(initialLayersTreeState);
-  expect(newLayersTreeState1.get(layersTree[0])).toEqual({
-    active: false,
-    opacity: 0.3,
-    table: false,
-  });
-
-  const newLayersTreeState2 = setLayerStateAction(
-    layersTree[0],
-    { active: true, opacity: 1, table: true },
-    newLayersTreeState1,
-  );
-  expect(newLayersTreeState2).not.toBe(newLayersTreeState1);
-  expect(newLayersTreeState2.get(layersTree[0])).toEqual({
-    active: true,
-    opacity: 1,
-    table: true,
-  });
-
-  const newLayersTreeState3 = setLayerStateAction(
-    {},
-    { active: true, opacity: 1 },
-    newLayersTreeState1,
-  );
-  expect(newLayersTreeState3).toBe(newLayersTreeState3);
 });
 
 it('should return an empty array', () => {
@@ -327,172 +250,9 @@ it('should be a cluster', () => {
 });
 
 it('should match numeric elasticsearch ids against the string ids of the tiles', () => {
-  const map = {
-    getLayer: vi.fn(() => ({ source: 'source' })),
-    getFilter: vi.fn(() => null),
-    setFilter: vi.fn(),
-    fire: vi.fn(),
-  };
-  const layer = { id: 'ports', layers: ['ports'], filters: { layer: 'ports' } };
-
-  filterFeatures(map, { ports: { features: [122, 184] } }, new Map([[layer, { active: true }]]));
-
-  expect(map.setFilter).toHaveBeenCalledWith(
-    'ports',
+  expect(filterFromFeatureIds([122, 184])).toEqual(
     ['match', ['to-string', ['get', '_id']], ['122', '184'], true, false],
   );
-});
-
-it('should filter features', () => {
-  const map = {
-    getLayer: vi.fn(layerId => (layerId === 'unknownlayer'
-      ? undefined
-      : {
-        source: layerId === 'cluster' ? `${layerId}-cluster-source-0` : 'source',
-      })),
-    getFilter: vi.fn(() => ['prev', 'filter']),
-    setFilter: vi.fn(),
-    fire: vi.fn(),
-  };
-  const layer1 = {
-    id: 'foo',
-    label: 'foo',
-    layers: ['foo', 'unknownlayer'],
-    filters: {
-      layer: 'foo',
-    },
-  };
-  const layer2 = {
-    id: 'bar',
-    label: 'bar',
-    layers: ['bar'],
-  };
-  const layer3 = {
-    id: 'cluster',
-    label: 'cluster',
-    layers: ['cluster'],
-    filters: {
-      layer: 'cluster',
-    },
-  };
-  const ltState = new Map();
-  ltState.set(layer1, { active: true });
-  ltState.set(layer2, { active: false });
-  ltState.set(layer3, { active: true });
-
-  filterFeatures(map, { bar: { features: ['1', '2'], layers: ['bar'] } }, ltState);
-  expect(map.setFilter).toHaveBeenCalledWith('foo', ['prev', 'filter']);
-  expect(map.setFilter).toHaveBeenCalledTimes(2);
-
-  map.setFilter.mockClear();
-  map.fire.mockClear();
-  ltState.set(layer3, { active: false });
-  filterFeatures(map, { foo: { features: ['1', '2'], layers: ['foo'] } }, ltState);
-  expect(map.fire).not.toHaveBeenCalled();
-  expect(map.setFilter).toHaveBeenCalledWith('foo', ['match', ['to-string', ['get', '_id']], ['1', '2'], true, false]);
-  expect(map.setFilter).toHaveBeenCalledTimes(1);
-
-  map.setFilter.mockClear();
-  map.fire.mockClear();
-  ltState.set(layer3, { active: false });
-  filterFeatures(map, { foo: { features: [], layers: ['foo'] } }, ltState);
-  expect(map.fire).not.toHaveBeenCalled();
-  expect(map.setFilter).toHaveBeenCalledWith('foo', false);
-  expect(map.setFilter).toHaveBeenCalledTimes(1);
-
-  INITIAL_FILTERS.clear();
-});
-
-it('should reset filters', () => {
-  const map = {
-    getLayer: vi.fn(layerId => (layerId === 'unknownlayer'
-      ? undefined
-      : {
-        source: layerId === 'cluster' ? `${layerId}-cluster-source-0` : 'source',
-      })),
-    getFilter: vi.fn(() => ['prev', 'filter']),
-    setFilter: vi.fn(),
-    fire: vi.fn(),
-  };
-  const layer1 = {
-    label: 'foo',
-    layers: ['foo', 'unknownlayer'],
-    filters: {
-      layer: 'foo',
-    },
-  };
-  const layer2 = {
-    label: 'bar',
-    layers: ['bar'],
-  };
-  const layer3 = {
-    label: 'cluster',
-    layers: ['cluster'],
-    filters: {
-      layer: 'cluster',
-    },
-  };
-  const layer4 = {
-    label: 'empty',
-  };
-  const ltState = new Map();
-  ltState.set(layer1, { active: true });
-  ltState.set(layer2, { active: false });
-  ltState.set(layer3, { active: true });
-  ltState.set(layer4, {});
-  resetFilters(map, ltState);
-  expect(map.fire).toHaveBeenCalledTimes(1);
-  expect(map.setFilter).not.toHaveBeenCalled();
-
-  INITIAL_FILTERS.set('foo', ['prev', 'filter']);
-  resetFilters(map, ltState);
-  expect(map.setFilter).toHaveBeenCalledWith('foo', ['prev', 'filter']);
-});
-
-it('should set group state', () => {
-  const layer = {
-    group: 'foo',
-    layers: [{
-      label: 'foo1',
-    }, {
-      label: 'foo2',
-    }],
-  };
-  const layerState = {
-    active: true,
-  };
-  const prevLayerState = new Map([
-    [layer, {}],
-    [layer.layers[0], {}],
-    [layer.layers[1], {}],
-  ]);
-  const newLayersTreeState = setLayerStateAction(layer, layerState, prevLayerState);
-
-  expect(newLayersTreeState.get(layer.layers[0])).toEqual({
-    active: true,
-  });
-  expect(newLayersTreeState.get(layer.layers[1])).toEqual({
-    active: false,
-    table: false,
-  });
-});
-
-it('should close the table of a layer being deactivated', () => {
-  const layer = { label: 'foo' };
-  const prevLayersTreeState = new Map([[layer, { active: true, table: true }]]);
-
-  const newLayersTreeState = setLayerStateAction(layer, { active: false }, prevLayersTreeState);
-
-  expect(newLayersTreeState.get(layer)).toEqual({ active: false, table: false });
-});
-
-it('should keep the table open when another property changes', () => {
-  const layer = { label: 'foo' };
-  const prevLayersTreeState = new Map([[layer, { active: true, table: true }]]);
-
-  const newLayersTreeState = setLayerStateAction(layer, { opacity: 0.5 }, prevLayersTreeState);
-
-  expect(newLayersTreeState.get(layer)).toEqual({ active: true, table: true, opacity: 0.5 });
 });
 
 const layersTreeOf = ids => [
@@ -664,5 +424,24 @@ describe('autocomplete on property values', () => {
 
     const [{ aggregations: [aggregation] }] = search.search.mock.calls[0];
     expect(aggregation.options).toEqual({ size: 10000 });
+  });
+});
+
+describe('layerToLoad', () => {
+  it('returns the layer itself', () => {
+    const layer = { id: 1 };
+    expect(layerToLoad(layer)).toBe(layer);
+  });
+
+  it('returns the default sublayer of a group', () => {
+    const first = { id: 6 };
+    const second = { id: 14, default: true };
+    expect(layerToLoad({ group: 'g', exclusive: true, layers: [first, second] })).toBe(second);
+    expect(layerToLoad({ group: 'g', exclusive: true, layers: [first, { id: 14 }] })).toBe(first);
+  });
+
+  it('walks nested groups', () => {
+    const leaf = { id: 3 };
+    expect(layerToLoad({ group: 'a', layers: [{ group: 'b', layers: [leaf] }] })).toBe(leaf);
   });
 });

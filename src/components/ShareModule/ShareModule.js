@@ -16,6 +16,7 @@ import {
 import PropTypes from 'prop-types';
 import React, { useEffect, useMemo, useState } from 'react';
 import PreviewIFrame from './PreviewIFrame';
+import { parseHash } from '../../stores/layers/urlState';
 
 const ShareModule = ({ map, open = false, onClose, layersTreeState }) => {
   const [iframeWidth, setIframeWidth] = useState(1000);
@@ -67,32 +68,20 @@ const ShareModule = ({ map, open = false, onClose, layersTreeState }) => {
 
     try {
       const url = new URL(currentUrl);
-      const hash = url.hash.substring(1);
-      const params = new URLSearchParams(hash);
+      const params = parseHash(url.hash);
+      const parts = [];
 
-      // Créer les nouveaux params selon les switches
-      const newParams = new URLSearchParams();
-
-      if (includeMapCenter && params.has('map')) {
-        newParams.set('map', params.get('map'));
-      }
-
-      if (includeLayers && params.has('layers')) {
-        newParams.set('layers', params.get('layers'));
-      }
-
+      if (includeMapCenter && params.map !== undefined) parts.push(`map=${params.map}`);
+      if (includeLayers && params.layers !== undefined) parts.push(`layers=${params.layers}`);
       if (!includeLayersTree) {
-        newParams.set('tree', 'false');
-      } else if (params.has('tree')) {
-        newParams.set('tree', params.get('tree'));
+        parts.push('tree=false');
+      } else if (params.tree !== undefined) {
+        parts.push(`tree=${params.tree}`);
       }
-
-      if (includeBasemap && params.has('basemap')) {
-        newParams.set('basemap', params.get('basemap'));
-      }
+      if (includeBasemap && params.basemap !== undefined) parts.push(`basemap=${params.basemap}`);
 
       const baseUrl = `${url.origin}${url.pathname}`;
-      const hashString = decodeURIComponent(newParams.toString());
+      const hashString = parts.join('&');
       return hashString ? `${baseUrl}#${hashString}` : baseUrl;
     } catch (error) {
       console.error('Error building share URL:', error); // eslint-disable-line no-console

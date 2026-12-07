@@ -3,8 +3,6 @@ import searchService, { MAX_SIZE } from './search';
 import { PREFIX_SOURCE } from '../../Map/services/cluster';
 import { LAYER_TYPES_ORDER } from '../../Map/services/mapUtils';
 
-export const INITIAL_FILTERS = new Map();
-
 export const isCluster = (source, layerId) => !!source.match(new RegExp(`^${layerId}-${PREFIX_SOURCE}-[0-9]+`));
 
 /**
@@ -67,53 +65,10 @@ export const initLayersStateAction = (layersTree, { layers: hashLayers, table } 
   return reduceLayers(layersTree, layersTreeState);
 };
 
-export function setGroupLayerStateAction (layer, layerState, prevLayersTreeState) {
-  const { layers } = layer;
-  let layersTreeState = prevLayersTreeState;
-  const defaultIndex = Math.max(0, layers.findIndex(({ default: isDefault }) => isDefault));
+export const defaultSublayerIndex = layers => Math.max(0, layers.findIndex(({ default: isDefault }) => isDefault));
 
-  layers.forEach((sublayer, index) => {
-    const newLayerState = { ...layerState };
-    if (newLayerState.active && index !== defaultIndex) {
-      newLayerState.active = false;
-    }
-    // One must be before the other
-    // eslint-disable-next-line no-use-before-define
-    layersTreeState = setLayerStateAction(sublayer, newLayerState, layersTreeState);
-  });
-  return layersTreeState;
-}
-
-/**
- * Compute new `newLayersTreeState` from `prevLayersTreeState`
- * with updated `layerState` for `layer`. If we want to `reset` state.
- * Do not update state.
- */
-export const setLayerStateAction = (layer, layerState, prevLayersTreeState, reset) => {
-  if (layer.group) return setGroupLayerStateAction(layer, layerState, prevLayersTreeState);
-
-  const newLayersTreeState = new Map(prevLayersTreeState);
-  // Clone layer current state
-  const prevLayerState = newLayersTreeState.get(layer);
-  if (!prevLayerState) return prevLayersTreeState;
-
-  const newLayerState = { ...layerState };
-
-  if (newLayerState.active === false) {
-    newLayerState.table = false;
-  }
-
-  if (newLayerState.table) {
-    Array.from(newLayersTreeState).forEach(([node, layState]) => {
-      newLayersTreeState.set(node, { ...layState, table: false });
-    });
-  }
-  newLayersTreeState.set(layer, {
-    ...reset ? {} : prevLayerState,
-    ...newLayerState,
-  });
-  return newLayersTreeState;
-};
+export const layerToLoad = layer =>
+  (layer && layer.group ? layerToLoad(layer.layers[defaultSublayerIndex(layer.layers)]) : layer);
 
 export function layersTreeStatesHaveChanged (layersTreeState, prevLayersTreeState, fields = ['active']) {
   return !fields.reduce((all, field) =>
@@ -143,7 +98,7 @@ export const hasWidget = layersTreeState =>
   filterLayersStatesFromLayersState(layersTreeState, ({ widgets = [] }) => widgets.length > 0)
     .length > 0;
 
-const filterFromFeatureIds = ids => {
+export const filterFromFeatureIds = ids => {
   if (!Array.isArray(ids)) {
     return null;
   }
@@ -153,66 +108,6 @@ const filterFromFeatureIds = ids => {
   }
 
   return ['match', ['to-string', ['get', '_id']], ids.map(id => `${id}`), true, false];
-};
-
-export const filterFeatures = (
-  map,
-  features/* = { id: { features: [id1, id2, …], layers [id1, id2,...] }} */,
-  layersTreeState,
-) => {
-  Array.from(layersTreeState).forEach(([{
-    layers,
-    id,
-  }, {
-    active,
-  }]) => {
-    if (!active || !layers) return;
-
-    // Keep only features ids for current layer id
-    const { features: ids } = features[id] || {};
-
-    layers.forEach(mapLayerId => {
-      const paintLayer = map.getLayer(mapLayerId);
-      if (!paintLayer) return;
-
-      if (!INITIAL_FILTERS.has(mapLayerId)) {
-        INITIAL_FILTERS.set(mapLayerId, map.getFilter(mapLayerId));
-      }
-
-      if (!ids) {
-        // no feature defined for this layer so we reset the filter
-        map.setFilter(mapLayerId, INITIAL_FILTERS.get(mapLayerId));
-        return;
-      }
-
-      // Generate mapbox filter from id list
-      const filter = filterFromFeatureIds(ids);
-
-      map.setFilter(mapLayerId, filter);
-    });
-  });
-};
-
-export const resetFilters = (map, layersTreeState) => {
-  Array.from(layersTreeState).forEach(([{
-    layers = [], filters,
-  }]) => {
-    if (!filters) return;
-
-    layers.forEach(layerId => {
-      const paintLayer = map.getLayer(layerId);
-
-      if (!map.getLayer(layerId)) return;
-
-      if (isCluster(paintLayer.source, layerId)) {
-        // Force to upgrade cluster data
-        map.fire('refreshCluster');
-        return;
-      }
-      if (!INITIAL_FILTERS.has(layerId)) return;
-      map.setFilter(layerId, INITIAL_FILTERS.get(layerId));
-    });
-  });
 };
 
 const flattenLayersTreeNodeIds = layersTree => layersTree.reduce(
@@ -380,12 +275,9 @@ export const layersTreeToStory = layersTree => {
 
 export default {
   initLayersStateAction,
-  setLayerStateAction,
   filterLayersFromLayersState,
   hasTable,
   hasWidget,
-  filterFeatures,
-  resetFilters,
   sortCustomLayers,
   fetchPropertyValues,
   fetchPropertyRange,

@@ -2,27 +2,26 @@ import React from 'react';
 import PropTypes from 'prop-types';
 import { connectState } from '../../../State/context';
 import { TYPE_RANGE } from '../../../Forms/Filters';
-import { serialize } from '../../../../utils/serialize';
 
 import context from './context';
 import {
   initLayersStateAction,
-  setLayerStateAction,
+  layerToLoad,
 } from '../../services/layersTreeUtils';
 
 const { Provider } = context;
 
 export class LayersTreeProvider extends React.Component {
   static propTypes = {
-    /** Callback executed everytime layersTreeState change. Takes layersTreeState as parameter */
-    onChange: PropTypes.func,
+    layersTreeState: PropTypes.instanceOf(Map),
+    onLayerStatesChange: PropTypes.func,
+    onInitLayersState: PropTypes.func,
+    getLayerState: PropTypes.func,
     /** Initial state */
     initialState: PropTypes.shape({
       layers: PropTypes.oneOfType([PropTypes.string, PropTypes.array]), // Active layer id(s)
       table: PropTypes.string, // Layer if table is active
     }),
-    /** Initial layer tree state */
-    initialLayersTreeState: PropTypes.instanceOf(Map),
     /**
      * Function called when a filter property of single or many type need to fetch values
      * Takes `layer` and `property` as parameters
@@ -36,42 +35,31 @@ export class LayersTreeProvider extends React.Component {
      * */
     fetchPropertyRange: PropTypes.func,
     translate: PropTypes.func,
-    setCurrentState: PropTypes.func,
     onLoadLayerData: PropTypes.func,
+    buildInitialState: PropTypes.func,
   };
 
   static defaultProps = {
-    onChange () {},
+    layersTreeState: new Map(),
+    onLayerStatesChange () {},
+    onInitLayersState () {},
+    getLayerState: undefined,
     initialState: {},
-    initialLayersTreeState: new Map(),
     fetchPropertyValues () {},
     fetchPropertyRange () {},
     translate: undefined,
-    setCurrentState () {},
     onLoadLayerData: null,
+    buildInitialState: initLayersStateAction,
   };
 
-  constructor (props) {
-    super(props);
-    const { initialLayersTreeState: layersTreeState } = this.props;
-    this.state = { layersTreeState };
-  }
+  state = { revision: 0 };
 
   componentDidMount () {
     this.initLayersState();
   }
 
-  componentDidUpdate ({ initialLayersTreeState: prevLayersTreeState, layersTree: prevLayersTree }) {
-    const { initialLayersTreeState, layersTree } = this.props;
-
-    if (initialLayersTreeState !== prevLayersTreeState) {
-      // Deep comparison to avoid unusefull and buggy rerender.
-      // This is a hack waiting better refactoring.
-      if (serialize(initialLayersTreeState) !== serialize(prevLayersTreeState)) {
-        this.initLayersState(initialLayersTreeState);
-      }
-    }
-
+  componentDidUpdate ({ layersTree: prevLayersTree }) {
+    const { layersTree } = this.props;
     if (layersTree !== prevLayersTree) {
       this.initLayersState();
     }
@@ -82,30 +70,39 @@ export class LayersTreeProvider extends React.Component {
   }
 
   setLayerState = ({ layer, state: newState, reset }) => {
-    const { onLoadLayerData } = this.props;
+    const { onLoadLayerData, onLayerStatesChange } = this.props;
 
-    if (newState.active && !layer.fetched && onLoadLayerData) {
-      const loadingState = { ...newState, loading: true };
-      this.resetState(({ layersTreeState }) => ({
-        layersTreeState: setLayerStateAction(layer, loadingState, layersTreeState, reset),
-      }));
-      onLoadLayerData(layer).then(() => {
+    const target = layerToLoad(layer);
+    const changes = [{ layer, state: newState, reset }];
+
+    if (newState.active && target && !target.fetched && onLoadLayerData) {
+      onLayerStatesChange([...changes, { layer: target, state: { loading: true } }]);
+      onLoadLayerData(target).then(() => {
         if (this.isUnmount) return;
-        this.resetState(({ layersTreeState }) => ({
-          layersTreeState: setLayerStateAction(layer, { loading: false }, layersTreeState),
-        }));
+        onLayerStatesChange([{ layer: target, state: { loading: false } }]);
       });
       return;
     }
 
-    this.resetState(({ layersTreeState }) => ({
-      layersTreeState: setLayerStateAction(layer, newState, layersTreeState, reset),
-    }));
+    onLayerStatesChange(changes);
   };
 
   getLayerState = ({ layer }) => {
-    const { layersTreeState } = this.state;
+    const { getLayerState, layersTreeState } = this.props;
+    if (getLayerState) return getLayerState({ layer });
     return layersTreeState.get(layer) || {};
+  };
+
+  refresh = () => {
+    if (this.isUnmount) return;
+    this.setState(({ revision }) => ({ revision: revision + 1 }));
+  };
+
+  layersTreeStateOf = (layersTreeState, revision) => {
+    if (!this.cached || this.cached.source !== layersTreeState || this.cached.revision !== revision) {
+      this.cached = { source: layersTreeState, revision, value: new Map(layersTreeState) };
+    }
+    return this.cached.value;
   };
 
   /**
@@ -113,7 +110,6 @@ export class LayersTreeProvider extends React.Component {
    */
   fetchPropertiesValues = async (layer, properties, baseQuery) => {
     const { fetchPropertyValues, fetchPropertyRange } = this.props;
-    const { layersTreeState } = this.state;
     properties.forEach(property => {
       // We need to keep a static reference to this object because it serve as
       // key in layersTreeState
@@ -124,7 +120,7 @@ export class LayersTreeProvider extends React.Component {
         property.values = [];
       }
     });
-    this.resetState({ layersTreeState: new Map(layersTreeState) });
+    this.refresh();
 
     const responses = await Promise.all(properties.map(property =>
       (property.type === TYPE_RANGE
@@ -145,9 +141,7 @@ export class LayersTreeProvider extends React.Component {
       /* eslint-enable no-param-reassign */
     });
 
-    // Force render by creating a new new layersTreeState
-    const { layersTreeState: newLayersTreeState } = this.state;
-    this.resetState({ layersTreeState: new Map(newLayersTreeState) });
+    this.refresh();
   };
 
   searchTokens = new Map();
@@ -171,63 +165,14 @@ export class LayersTreeProvider extends React.Component {
     // eslint-disable-next-line no-param-reassign
     property.searched = true;
 
-    const { layersTreeState } = this.state;
-    this.resetState({ layersTreeState: new Map(layersTreeState) });
+    this.refresh();
   };
 
-  initLayersState = initialLayersTreeState => {
-    this.resetState(({ layersTreeState }) => {
-      const { layersTree, initialState } = this.props;
-      const state = initialLayersTreeState || layersTreeState;
-
-      if (!layersTree) return {};
-
-      return {
-        layersTreeState: state.size
-          ? state
-          : initLayersStateAction(layersTree, initialState),
-      };
-    });
+  initLayersState = () => {
+    const { layersTree, initialState, buildInitialState, onInitLayersState } = this.props;
+    if (!layersTree) return;
+    onInitLayersState(buildInitialState(layersTree, initialState));
   };
-
-  /**
-   * Reset the tree state.
-   *
-   * @param {Object|Function} state
-   * @param {Function} callback
-   */
-  resetState (state, callback = () => { }) {
-    const { setCurrentState, onChange } = this.props;
-
-    const setStateCallback = () => {
-      callback();
-      const { layersTreeState = new Map() } = this.state;
-
-      // Simplify the state from the map
-      const activeLayers = [];
-      let table;
-
-      const populateActiveLayersAndTable = (layerState, { layers: [layerId] = [] }) => {
-        if (layerState.active) {
-          activeLayers.push(layerId);
-        }
-        if (layerState.table) {
-          table = layerId;
-        }
-      };
-
-      layersTreeState.forEach(populateActiveLayersAndTable);
-
-      setCurrentState({
-        layers: activeLayers.length > 0 ? activeLayers : undefined,
-        table: table || undefined,
-      });
-
-      onChange(layersTreeState);
-    };
-
-    this.setState(state, setStateCallback);
-  }
 
   render () {
     const {
@@ -239,7 +184,8 @@ export class LayersTreeProvider extends React.Component {
       isDetailsVisible,
       onLoadLayerData,
     } = this.props;
-    const { layersTreeState } = this.state;
+    const { revision } = this.state;
+    const layersTreeState = this.layersTreeStateOf(this.props.layersTreeState, revision);
     const {
       initLayersState, setLayerState, getLayerState,
       fetchPropertiesValues, searchPropertyValues,
@@ -266,4 +212,4 @@ export class LayersTreeProvider extends React.Component {
   }
 }
 
-export default connectState('initialState', 'setCurrentState')(LayersTreeProvider);
+export default connectState('initialState')(LayersTreeProvider);

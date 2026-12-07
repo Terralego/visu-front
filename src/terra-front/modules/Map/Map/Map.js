@@ -220,7 +220,8 @@ export class MapComponent extends React.Component {
     const { map } = this.props;
 
     sources.forEach(({ id, ...sourceAttrs }) => {
-      if (!map.getSource(id)) map.addSource(id, sourceAttrs);
+      if (map.getSource(id)) return;
+      map.addSource(id, sourceAttrs.type === 'vector' ? { promoteId: '_id', ...sourceAttrs } : sourceAttrs);
     });
 
     const firstBaseSymbolId = map.getStyle().layers.find(({ type }) => type === 'symbol')?.id;

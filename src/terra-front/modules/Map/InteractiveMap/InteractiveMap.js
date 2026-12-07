@@ -41,8 +41,6 @@ const generateTooltipContainer = ({ fetchProperties, properties, template, conte
   return container;
 };
 
-export const getHighlightLayerId = (layerId, type = 'fill') => `${type}-${layerId}-highlight`;
-
 /**
  * Determine if provided event target is from Map
  *
@@ -149,6 +147,8 @@ export class InteractiveMap extends React.Component {
     hideLegends: PropTypes.bool,
     onInit: PropTypes.func,
     onStyleChange: PropTypes.func,
+    onHighlightChange: PropTypes.func,
+    onBasemapChange: PropTypes.func,
   };
 
   static defaultProps = {
@@ -158,6 +158,8 @@ export class InteractiveMap extends React.Component {
     hideLegends: false,
     onInit() {},
     onStyleChange() {},
+    onHighlightChange() {},
+    onBasemapChange: null,
   };
 
   interactionsEnable = true;
@@ -174,8 +176,6 @@ export class InteractiveMap extends React.Component {
     popup.remove();
     this.popups.delete(layerId);
   }, 100);
-
-  highlightedLayers = new Map();
 
   constructor(props) {
     super(props);
@@ -303,11 +303,13 @@ export class InteractiveMap extends React.Component {
   };
 
   onBackgroundChange = selectedBackgroundStyle => {
-    const { backgroundStyle = [] } = this.props;
+    const { backgroundStyle = [], onBasemapChange } = this.props;
     const backgroundArray = Array.isArray(backgroundStyle) ? backgroundStyle : [backgroundStyle];
     const selectedBasemap = backgroundArray.find(({ url }) => url === selectedBackgroundStyle);
 
-    if (selectedBasemap) {
+    if (selectedBasemap && onBasemapChange) {
+      onBasemapChange(selectedBasemap.id);
+    } else if (selectedBasemap) {
       const url = new URL(window.location);
       const searchParams = new URLSearchParams(url.hash.substring(1));
       searchParams.set('basemap', selectedBasemap.id);
@@ -365,72 +367,6 @@ export class InteractiveMap extends React.Component {
     this.setState({
       legends: uuidLegends,
     });
-  };
-
-  removeHighlight = ({ layerId, featureId }) => {
-    const { map } = this;
-    if (!map || !layerId) return;
-
-    const highlightedLayer = this.highlightedLayers.get(layerId);
-
-    if (!highlightedLayer) return;
-
-    const { layersState: { ids: prevIds = [] } = {} } = highlightedLayer;
-
-    const ids = prevIds.filter(id => id !== featureId);
-
-    if (ids.length === prevIds.length) return;
-
-    this.highlightedLayers.set(layerId, {
-      ...highlightedLayer,
-      layersState: {
-        ...highlightedLayer.layersState,
-        ids,
-      },
-    });
-    this.highlight();
-  };
-
-  /**
-   * Adds an highlight on a feature in a layer
-   *
-   * @param {string} layerId ID of the layer containing the feature
-   * @param {string\|integer} featureId ID of the feature to search on
-   * @param {string} [propertyId=_id]
-   *   Property name to search on
-   *   Will search this key in the `properties`object of the feature.
-   * @param {string} highlightColor
-   *   Color to set on the feature depending on layer type:
-   *   If a layer named `${type}-${layerId}-highlight` is found, this layer will
-   *   be used and filtered on the feature ID.
-   *   Else depending on the layer type, it will add another layer with `source`
-   *   as source and (line|fill|circle)-color set to `highlightColor`.
-   *   For a symbol layer, it is advised to add the layer named as before with
-   *   `filter: false` set by default.
-   * @param {string} [source=false]
-   *   The source of the layer added if no layer named
-   *   `${type}-${layerId}-highlight` is found
-   * @param {boolean} [unique=false]
-   *   If true, only one feature is to be highlighted at once
-   */
-  addHighlight = ({
-    layerId,
-    featureId,
-    propertyId = '_id',
-    highlightColor = 'hsl(59, 100%, 50%)',
-    source = false,
-    unique = false,
-  }) => {
-    if (!layerId || !source) return;
-
-    const { layersState: { ids = [] } = {} } = this.highlightedLayers.get(layerId) || {};
-    const layersState = {
-      ids: unique ? [featureId] : [...ids, !ids.includes(featureId) && featureId].filter(a => a),
-      highlightColor,
-    };
-
-    this.highlightedLayers.set(layerId, { layersState, source, propertyId });
-    this.highlight();
   };
 
   /**
@@ -535,8 +471,6 @@ export class InteractiveMap extends React.Component {
         .setLngLat([declarationMarker.lng, declarationMarker.lat])
         .addTo(map);
     }
-
-    this.highlight();
   };
 
   flyTo(feature, targetZoom = 12) {
@@ -557,134 +491,6 @@ export class InteractiveMap extends React.Component {
     });
     map.fire('updateMap');
   }
-
-  highlight() {
-    const { map } = this;
-    const { declarationMarker } = this.props;
-    const shouldHideHighlight = declarationMarker && declarationMarker.lng && declarationMarker.lat;
-
-    this.highlightedLayers.forEach(
-      ({ layersState: { ids, highlightColor = '' }, source, propertyId }, layerId) => {
-        const layer = map.getLayer(layerId);
-        if (!layer) return;
-
-        const { sourceLayer, type } = layer;
-
-        if (shouldHideHighlight) {
-          const emptyStyles = this.getEmptyHighlightStyles(type);
-          Object.keys(emptyStyles).forEach(highlightType => {
-            const highlightTypeId = getHighlightLayerId(layerId, highlightType);
-            if (map.getLayer(highlightTypeId)) {
-              Object.keys(emptyStyles[highlightType]).forEach(paintProperty => {
-                map.setPaintProperty(
-                  highlightTypeId,
-                  paintProperty,
-                  emptyStyles[highlightType][paintProperty],
-                );
-              });
-            }
-          });
-          return;
-        }
-
-        const targetType = () => {
-          if (!['line', 'fill', 'circle'].includes(type)) {
-            // eslint-disable-next-line no-console
-            console.warn(`Interactive Map: "${type}" type is not yet supported for highlighting`);
-            return { [type]: {} };
-          }
-
-          const targetLayerColor = map.getPaintProperty(layerId, `${type}-color`);
-          const layerColor = highlightColor || targetLayerColor;
-
-          const line = {
-            'line-color': layerColor,
-            'line-width': 2,
-            'line-opacity': 1,
-          };
-
-          const fill = {
-            'fill-color': layerColor,
-            'fill-opacity': 0.4,
-          };
-
-          const circle = {
-            'circle-color': layerColor,
-            'circle-radius':
-              (type === 'circle' && map.getPaintProperty(layerId, 'circle-radius')) || 5,
-            'circle-stroke-width': 2,
-            'circle-opacity': 0.4,
-            'circle-stroke-color': layerColor,
-          };
-
-          if (type === 'line') {
-            return { line };
-          }
-
-          if (type === 'circle') {
-            return { circle };
-          }
-
-          return { line, fill };
-        };
-
-        const styleLayers = map.getStyle().layers;
-        const targetIndex = styleLayers.findIndex(({ id }) => id === layerId);
-        const nextLayerId = styleLayers[targetIndex + 1]?.id;
-
-        Object.keys(targetType()).forEach(highlightType => {
-          const highlightTypeId = getHighlightLayerId(layerId, highlightType);
-          if (!map.getLayer(highlightTypeId)) {
-            const highlightLayer = {
-              id: highlightTypeId,
-              source,
-              type: highlightType,
-              paint: targetType()[highlightType],
-            };
-            if (sourceLayer) {
-              highlightLayer['source-layer'] = sourceLayer;
-            }
-            (map.map || map).addLayer(highlightLayer, nextLayerId);
-          } else {
-            Object.keys(targetType()[highlightType]).forEach(paintProperty => {
-              map.setPaintProperty(
-                highlightTypeId,
-                paintProperty,
-                targetType()[highlightType][paintProperty],
-              );
-            });
-          }
-          map.setFilter(highlightTypeId, ['in', propertyId, ...ids]);
-        });
-      },
-    );
-  }
-
-  getEmptyHighlightStyles = layerType => {
-    const emptyLine = {
-      'line-opacity': 0,
-      'line-width': 0,
-    };
-
-    const emptyFill = {
-      'fill-opacity': 0,
-    };
-
-    const emptyCircle = {
-      'circle-opacity': 0,
-      'circle-stroke-width': 0,
-    };
-
-    if (layerType === 'line') {
-      return { line: emptyLine };
-    }
-
-    if (layerType === 'circle') {
-      return { circle: emptyCircle };
-    }
-
-    return { line: emptyLine, fill: emptyFill };
-  };
 
   async triggerInteraction({ map, event, feature = {}, layerId, interaction, eventType }) {
     if (!this.interactionsEnable) {
@@ -713,7 +519,7 @@ export class InteractiveMap extends React.Component {
       return;
     }
 
-    const { properties: { _id: featureId, cluster } = {}, layer: { source } = {} } = feature;
+    const { properties: { _id: featureId, cluster } = {} } = feature;
     const clusteredFeatures = await getClusteredFeatures(map, feature);
 
     switch (interactionType) {
@@ -748,18 +554,10 @@ export class InteractiveMap extends React.Component {
         this.zoom(feature, step);
         break;
       case INTERACTION_HIGHLIGHT: {
-        if (eventType === 'mouseleave') {
-          this.removeHighlight({
-            layerId,
-            featureId,
-          });
-          return;
-        }
-
-        this.addHighlight({
+        this.props.onHighlightChange({
           layerId,
           featureId,
-          source,
+          remove: eventType === 'mouseleave',
           unique: unique || eventType === 'mousemove',
           highlightColor,
         });
