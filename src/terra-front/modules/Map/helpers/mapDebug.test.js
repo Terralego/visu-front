@@ -1,27 +1,28 @@
-import mapBoxGl from 'maplibre-gl';
-import MapboxInspect from 'mapbox-gl-inspect';
-import renderInspectPopup from 'mapbox-gl-inspect/lib/renderPopup';
+import maplibregl from 'maplibre-gl';
+import MaplibreInspect from '@maplibre/maplibre-gl-inspect';
 
 import { addMapDebug } from './mapDebug';
 
 const mocks = vi.hoisted(() => ({
   popup: { on: vi.fn() },
   control: {},
+  defaultRender: vi.fn(),
 }));
 
 function popupStub () {
   return mocks.popup;
 }
 
-function inspectStub () {
+function inspectStub (options) {
+  mocks.control.options = { renderPopup: mocks.defaultRender, ...options };
   return mocks.control;
 }
 
 vi.mock('maplibre-gl', () => ({ default: { Popup: vi.fn(popupStub) } }));
 
-vi.mock('mapbox-gl-inspect', () => ({ default: vi.fn(inspectStub) }));
+vi.mock('@maplibre/maplibre-gl-inspect', () => ({ default: vi.fn(inspectStub) }));
 
-vi.mock('mapbox-gl-inspect/lib/renderPopup', () => ({ default: vi.fn() }));
+vi.mock('@maplibre/maplibre-gl-inspect/dist/maplibre-gl-inspect.css', () => ({}));
 
 const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
 
@@ -29,7 +30,7 @@ const mapStub = () => ({ addControl: vi.fn() });
 
 const debugMode = mode => global.localStorage.setItem('mapDebug', mode);
 
-const inspectOptions = () => MapboxInspect.mock.calls[0][0];
+const inspectOptions = () => MaplibreInspect.mock.calls[0][0];
 
 beforeEach(() => {
   global.localStorage.clear();
@@ -41,7 +42,7 @@ it('should leave the map untouched when debug is off', () => {
 
   expect(addMapDebug(map)).toBe(map);
   expect(map.addControl).not.toHaveBeenCalled();
-  expect(mapBoxGl.Popup).not.toHaveBeenCalled();
+  expect(maplibregl.Popup).not.toHaveBeenCalled();
 });
 
 describe.each(['*', 'console', 'popup'])('with mapDebug=%s', mode => {
@@ -60,7 +61,7 @@ it('should give the inspect control a non-interactive popup', () => {
 
   addMapDebug(mapStub());
 
-  expect(mapBoxGl.Popup).toHaveBeenCalledWith({ closeButton: false, closeOnClick: false });
+  expect(maplibregl.Popup).toHaveBeenCalledWith({ closeButton: false, closeOnClick: false });
   expect(inspectOptions().popup).toBe(mocks.popup);
 });
 
@@ -106,18 +107,18 @@ it('should log the features and delegate the rendering when console debug is on'
   addMapDebug(mapStub());
   const features = [];
 
-  inspectOptions().renderPopup(features);
+  mocks.control.options.renderPopup(features);
 
   expect(logSpy).toHaveBeenCalledWith(features);
-  expect(renderInspectPopup).toHaveBeenCalledWith(features);
+  expect(mocks.defaultRender).toHaveBeenCalledWith(features);
 });
 
 it('should not log the features when only showing the popup', () => {
   debugMode('popup');
   addMapDebug(mapStub());
 
-  inspectOptions().renderPopup([]);
+  mocks.control.options.renderPopup([]);
 
   expect(logSpy).not.toHaveBeenCalled();
-  expect(renderInspectPopup).toHaveBeenCalled();
+  expect(mocks.defaultRender).toHaveBeenCalled();
 });

@@ -2,7 +2,7 @@
 import centroid from '@turf/centroid';
 import classnames from 'classnames';
 import debounce from 'lodash.debounce';
-import mapBoxGl from 'maplibre-gl';
+import maplibregl from 'maplibre-gl';
 import PropTypes from 'prop-types';
 import React from 'react';
 import ReactDOM from 'react-dom';
@@ -45,7 +45,7 @@ const generateTooltipContainer = ({ fetchProperties, properties, template, conte
  * Determine if provided event target is from Map
  *
  * @param {Object} target Event target
- * @param {Object} map MapboxGL map instance
+ * @param {Object} map MapLibre map instance
  * @returns {boolean}
  */
 const isOverMap = (target, map) => {
@@ -335,8 +335,8 @@ export class InteractiveMap extends React.Component {
    * @param {string} [content] - Tooltip content if no template given
    * @param {Object} [fetchProperties] - Tooltip template fetch properties
    * @param {Object} clusteredFeatures - All the features in the cluster
-   * @param {Object} popupOptions - Mapbox popup options
-   *   (className, maxWidth, etc) see Mapbox doc for full options list
+   * @param {Object} popupOptions - MapLibre popup options
+   *   (className, maxWidth, etc) see MapLibre doc for full options list
    *
    * @see modules/Template
    * @see ./components/Tooltip
@@ -385,7 +385,7 @@ export class InteractiveMap extends React.Component {
       this.popups.forEach(({ popup }) => popup.remove());
       this.popups.clear();
     }
-    const popup = new mapBoxGl.Popup(popupOptions);
+    const popup = new maplibregl.Popup(popupOptions);
     popup.once('close', () => this.popups.delete(layerId));
     this.popups.set(layerId, { popup, content: container.innerHTML, type });
     popup.setLngLat(lnglat);
@@ -416,7 +416,7 @@ export class InteractiveMap extends React.Component {
     }
 
     if (declarationMarker && declarationMarker.lng && declarationMarker.lat) {
-      this.declarationMarker = new mapBoxGl.Marker()
+      this.declarationMarker = new maplibregl.Marker()
         .setLngLat([declarationMarker.lng, declarationMarker.lat])
         .addTo(map);
     }
