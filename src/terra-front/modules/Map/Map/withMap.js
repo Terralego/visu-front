@@ -241,11 +241,6 @@ export const withMap = WrappedComponent => {
 
       const map = new Proxy(rawMap, new WeigthedMapProxy({ map: rawMap, layerTypesWeight }));
 
-      // This allows accessing MapboxGL instance from console (needed for e2e tests)
-      if (this.containerEl.current) {
-        this.containerEl.current.mapboxInstance = map;
-      }
-
       if (fitBounds?.coordinates && (forceFitBounds || !hasMapHash)) {
         const { coordinates, ...fitBoundsParams } = fitBounds;
         map.fitBounds(coordinates, { animate: false, ...fitBoundsParams });

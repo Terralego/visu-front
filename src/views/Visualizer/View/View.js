@@ -281,15 +281,6 @@ export class Visualizer extends React.Component {
     const legendsFromLayersTree = Array.from(layersTreeState.entries())
       .map(([layer, state]) => {
         if (!state.active) return undefined;
-        if (layer.sublayers) {
-          const selected = state.sublayers.findIndex(active => active);
-          const selectedSublayer = layer.sublayers[selected];
-          if (!selectedSublayer) return undefined;
-          return withGroup(layer.id, [
-            ...(selectedSublayer.legends || []),
-            ...generatedLegends(selectedSublayer.layers),
-          ]);
-        }
         return withGroup(layer.id, [
           ...(layer.legends || []),
           ...generatedLegends(layer.layers),
@@ -790,19 +781,6 @@ export class Visualizer extends React.Component {
     return features?.filter(({ properties: { _id: id } }) => !ids || ids.includes(id));
   };
 
-  onHighlightChangeFactory = (layerId, featureId, addHighlight, removeHighlight, color) => {
-    const { details = {} } = this.state;
-
-    addHighlight({
-      layerId,
-      featureId,
-      highlightColor: color,
-      unique: true,
-    });
-
-    details.hide = () => removeHighlight({ layerId, featureId });
-  };
-
   onPrintToggle = printIsOpened => {
     this.hideDetails();
     this.setState({ printIsOpened });
@@ -915,8 +893,6 @@ export class Visualizer extends React.Component {
 
     hide();
 
-    this.onHighlightChange = () => null;
-
     if (layerId && highlightColor) {
       addHighlight({
         layerId,
@@ -925,14 +901,6 @@ export class Visualizer extends React.Component {
         unique: true,
         source,
       });
-
-      this.onHighlightChange = this.onHighlightChangeFactory(
-        layerId,
-        featureId,
-        addHighlight,
-        removeHighlight,
-        highlightColor,
-      );
     }
     const currentLayer = this.findLayerByMapboxId(layersTree, interactionLayerId);
     const layerTreeId = currentLayer?.id;
@@ -959,8 +927,8 @@ export class Visualizer extends React.Component {
     const { prevLayersTreeState = new Map() } = this;
     this.prevLayersTreeState = layersTreeState;
 
-    layersTreeState.forEach(({ active, opacity, loading, sublayers: sublayersState }, layer) => {
-      const { sublayers = [], layers = [], ignore = {} } = layer;
+    layersTreeState.forEach(({ active, opacity, loading }, layer) => {
+      const { layers = [], ignore = {} } = layer;
 
       const {
         active: prevActive,
@@ -968,21 +936,6 @@ export class Visualizer extends React.Component {
         loading: prevLoading,
       } = prevLayersTreeState.get(layer) || {};
       const hasJustLoaded = prevLoading && !loading;
-
-      if (sublayersState) {
-        sublayers.forEach((sublayer, index) => {
-          const isActive = active && sublayersState[index];
-          sublayer.layers.forEach(layerId => {
-            if (!map.getLayer(layerId)) {
-              return;
-            }
-            toggleLayerVisibility(map, layerId, isActive ? 'visible' : 'none');
-            if (opacity !== prevOpacity || hasJustLoaded) {
-              setLayerOpacity(map, layerId, opacity);
-            }
-          });
-        });
-      }
 
       layers.forEach(layerId => {
         const ignoreOpacity = [

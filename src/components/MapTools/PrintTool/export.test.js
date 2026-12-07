@@ -97,11 +97,10 @@ describe('the captured elements', () => {
     expect(ignore({ className: 'mapboxgl-ctrl-scale' })).toBe(false);
   });
 
-  it('should drop the control groups and the print button', async () => {
+  it('should drop the control groups', async () => {
     const ignore = await ignoreElements();
 
     expect(ignore({ className: 'mapboxgl-ctrl-group' })).toBe(true);
-    expect(ignore({ className: 'mapboxgl-ctrl-print' })).toBe(true);
   });
 
   it('should drop the mui map tools', async () => {

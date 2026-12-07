@@ -4,9 +4,7 @@ export const flattenLayersTree = (nodes = []) =>
     [],
   );
 
-export const layerOwnsMapboxId = ({ layers = [], sublayers = [] } = {}, mapboxLayerId) =>
-  !!mapboxLayerId &&
-  (layers.includes(mapboxLayerId) ||
-    sublayers.some(({ layers: sublayerIds = [] }) => sublayerIds.includes(mapboxLayerId)));
+export const layerOwnsMapboxId = ({ layers = [] } = {}, mapboxLayerId) =>
+  !!mapboxLayerId && layers.includes(mapboxLayerId);
 
 export default { flattenLayersTree, layerOwnsMapboxId };

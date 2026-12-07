@@ -4,14 +4,11 @@ import PropTypes from 'prop-types';
 import 'mapbox-gl/dist/mapbox-gl.css';
 import MapboxDraw from '@mapbox/mapbox-gl-draw/dist/mapbox-gl-draw';
 
-import { LAYER_TYPES_ORDER, getControlName } from '../services/mapUtils';
+import { LAYER_TYPES_ORDER } from '../services/mapUtils';
 import { updateCluster } from '../services/cluster';
 
 import createCustomMarker from './CustomMarkers/customMarker';
 
-import CaptureControl from './components/CaptureControl';
-import DrawControl from './components/DrawControl';
-import WidgetControl from './components/WidgetControl';
 import MeasureControl from './components/MeasureControl';
 
 import translateMock from '../../../utils/translate';
@@ -24,12 +21,7 @@ export const CONTROLS_BOTTOM_LEFT = 'bottom-left';
 export const CONTROLS_BOTTOM_RIGHT = 'bottom-right';
 
 export const CONTROL_ATTRIBUTION = 'AttributionControl';
-export const CONTROL_NAVIGATION = 'NavigationControl';
 export const CONTROL_SCALE = 'ScaleControl';
-export const CONTROL_CAPTURE = 'CaptureControl';
-export const CONTROL_DRAW = 'DrawControl';
-export const CONTROL_CUSTOM = 'CustomControl';
-export const CONTROL_WIDGET = 'WidgetControl';
 export const CONTROL_MEASURE = 'MeasureControl';
 
 export const ADVANCED_TYPES = ['pie-chart'];
@@ -38,21 +30,11 @@ export const DEFAULT_CONTROLS = [{
   control: CONTROL_ATTRIBUTION,
   position: CONTROLS_BOTTOM_RIGHT,
 }, {
-  control: CONTROL_NAVIGATION,
-  position: CONTROLS_TOP_RIGHT,
-}, {
   control: CONTROL_SCALE,
   position: CONTROLS_BOTTOM_LEFT,
 }];
 
-const defaultTranslate = translateMock({
-  'terralego.map.draw_control.point': 'Marker',
-  'terralego.map.draw_control.polygon': 'Polygon',
-  'terralego.map.draw_control.line': 'LineString',
-  'terralego.map.draw_control.trash': 'Delete',
-  'terralego.map.draw_control.combine': 'Combine',
-  'terralego.map.draw_control.uncombine': 'Uncombine',
-});
+const defaultTranslate = translateMock();
 
 export class MapComponent extends React.Component {
   static propTypes = {
@@ -75,11 +57,7 @@ export class MapComponent extends React.Component {
       control: PropTypes.oneOfType([
         PropTypes.oneOf([
           CONTROL_ATTRIBUTION,
-          CONTROL_NAVIGATION,
           CONTROL_SCALE,
-          CONTROL_CAPTURE,
-          CONTROL_DRAW,
-          CONTROL_CUSTOM,
           CONTROL_MEASURE,
         ]),
         PropTypes.shape({
@@ -389,10 +367,6 @@ export class MapComponent extends React.Component {
 
   resetControls () {
     const { controls, map, translate } = this.props;
-    const props = {
-      ...this.props,
-      translate: translate === defaultTranslate ? undefined : translate,
-    };
 
     // Remove all previous controls
     this.controls.forEach(control => map.removeControl(control));
@@ -401,60 +375,6 @@ export class MapComponent extends React.Component {
     // Add new controls
     controls.forEach(({ position, control, ...params }) => {
       switch (control) {
-        case CONTROL_CAPTURE: {
-          const controlInstance = new CaptureControl({
-            ...props,
-            ...params,
-          });
-          this.controls.push(controlInstance);
-          map.addControl(controlInstance, position);
-          break;
-        }
-        case CONTROL_DRAW: {
-          const controlInstance = new DrawControl({
-            map,
-            ...params,
-          });
-          this.controls.push(controlInstance);
-          map.addControl(controlInstance, position);
-
-          const container = map.getContainer();
-          const drawControlLocales = {
-            point: translate('terralego.map.draw_control.point'),
-            polygon: translate('terralego.map.draw_control.polygon'),
-            line: translate('terralego.map.draw_control.line'),
-            trash: translate('terralego.map.draw_control.trash'),
-            combine: translate('terralego.map.draw_control.combine'),
-            uncombine: translate('terralego.map.draw_control.uncombine'),
-          };
-          Object.entries(drawControlLocales).forEach(([drawControl, translation]) => {
-            const domElement = container.querySelector(`.mapbox-gl-draw_${drawControl}`);
-
-            if (domElement) {
-              domElement.setAttribute('title', translation);
-            }
-          });
-          break;
-        }
-        case CONTROL_CUSTOM: {
-          const { instance: CustomInstance, ...otherParams } = params;
-          if (!CustomInstance) {
-            return;
-          }
-          const controlInstance = new CustomInstance({
-            ...props,
-            ...otherParams,
-          });
-          this.controls.push(controlInstance);
-          map.addControl(controlInstance, position);
-          break;
-        }
-        case CONTROL_WIDGET: {
-          const controlInstance = new WidgetControl({ ...props, map, ...params });
-          this.controls.push(controlInstance);
-          map.addControl(controlInstance, position);
-          break;
-        }
         case CONTROL_MEASURE: {
           const controlInstance = new MeasureControl();
           this.controls.push(controlInstance);
@@ -497,8 +417,6 @@ export class MapComponent extends React.Component {
           }
         }
       }
-      map.fire(`control_${getControlName(control)}_added`);
-      map.fire('control_added', { control });
     });
   }
 

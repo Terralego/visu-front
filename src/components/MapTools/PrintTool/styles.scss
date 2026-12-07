@@ -79,11 +79,6 @@
       pointer-events: none;
     }
 
-    .mapboxgl-ctrl-print {
-      opacity: 1 !important;
-      pointer-events: auto !important;
-    }
-
     .mapboxgl-ctrl-bottom-left {
       left: calc(var(--print-border-radius-bottom-left, 0) * 0.3);
       bottom: calc(var(--print-border-radius-bottom-left, 0) * 0.3);
