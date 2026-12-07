@@ -7,9 +7,11 @@ import translateMock from '../../../utils/translate';
 import './styles.scss';
 
 export const Story = ({
-  map, story: { slides }, setLegends, translate, onLoadLayerData, onStepChange,
+  map, story: { slides }, setLegends, translate, onLoadLayerData, onStepChange, initialStep,
 }) => {
-  const [step, setStep] = useState(0);
+  const [step, setStep] = useState(() => (
+    Number.isInteger(initialStep) && initialStep > 0 && initialStep < slides.length ? initialStep : 0
+  ));
 
   const slideCount = slides.length - 1;
 
@@ -88,6 +90,7 @@ export const Story = ({
 
 Story.propTypes = {
   map: PropTypes.shape({}),
+  initialStep: PropTypes.number,
   story: PropTypes.shape({
     beforeEach: PropTypes.arrayOf(PropTypes.shape({
       layers: PropTypes.arrayOf(PropTypes.string),
@@ -117,6 +120,7 @@ Story.propTypes = {
 
 Story.defaultProps = {
   map: undefined,
+  initialStep: 0,
   setLegends: () => {},
   onLoadLayerData: null,
   onStepChange: () => {},

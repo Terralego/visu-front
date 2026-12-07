@@ -5,6 +5,7 @@ import * as ReactMaplibre from 'react-map-gl/maplibre';
 import 'maplibre-gl/dist/maplibre-gl.css';
 
 import { addMapDebug } from '../helpers/mapDebug';
+import { hasMapHash, restoreMapHash } from '../helpers/mapHash';
 import { GLYPHS_PROTOCOL, isRoutedGlyphsUrl, loadGlyphs, routedGlyphsUrl, withRoutedGlyphs } from '../helpers/glyphs';
 import { firstSymbolId } from './customLayers';
 
@@ -17,12 +18,6 @@ maplibregl.addProtocol(GLYPHS_PROTOCOL, loadGlyphs);
 const MAP_STYLE = { height: '100%' };
 
 export const MapContext = React.createContext({ map: null, anchorId: undefined });
-
-export const hasMapHash = hash => {
-  if (!hash) return false;
-  const hashParts = global.location.hash.replace(/^#/, '').split('&');
-  return hash === true ? !!hashParts[0] : hashParts.some(part => part.split('=')[0] === hash);
-};
 
 export const initialViewStateOf = ({ center, zoom, fitBounds, forceFitBounds, hash }) => {
   const { lng, lat } = center ? maplibregl.LngLat.convert(center) : {};
@@ -130,6 +125,7 @@ export class MapComponent extends React.Component {
 
   componentWillUnmount () {
     this.isUnmount = true;
+    this.unmountLocation = { pathname: global.location.pathname, hash: global.location.hash };
   }
 
   onMapRef = mapRef => {
@@ -146,6 +142,8 @@ export class MapComponent extends React.Component {
       this.toggleRotate(map);
       onMapLoaded(map);
     };
+
+    map.once('remove', () => restoreMapHash(this.props.hash, this.unmountLocation));
 
     if (map.style?._loaded) loaded();
     else map.once('style.load', loaded);

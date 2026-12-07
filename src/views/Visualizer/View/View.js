@@ -68,6 +68,7 @@ import {
   detailsTargetFromHash,
   LayersStoreUrlWriter,
 } from '../../../stores/layers/urlSync';
+import { parseHash } from '../../../stores/layers/urlState';
 
 export const INTERACTION_DISPLAY_DETAILS = 'displayDetails';
 
@@ -1012,6 +1013,7 @@ export class Visualizer extends React.Component {
                       translate={t}
                       onLoadLayerData={onLoadLayerData}
                       onStepChange={useLayersStore.getState().setStory}
+                      initialStep={Number(parseHash(this.initialHash).story)}
                     />
                   ) : (
                     <LayersTree translate={t} filterable />
