@@ -110,3 +110,26 @@ it('should ask to show the legends once hidden', () => {
 
   expect(screen.getByRole('button', { name: 'terralego.map.legend_control.show' })).toBeTruthy();
 });
+
+it('should toggle the globe projection and keep it when the style reloads', () => {
+  const container = document.createElement('div');
+  const map = { ...createMap(), setProjection: vi.fn(), getContainer: () => container };
+  renderTools(map);
+
+  fireEvent.click(screen.getByRole('button', { name: 'terralego.map.globe_control.enable' }));
+
+  expect(map.setProjection).toHaveBeenLastCalledWith({ type: 'globe' });
+  expect(container.style.backgroundColor).not.toBe('');
+  expect(map.on).toHaveBeenCalledWith('style.load', expect.any(Function));
+
+  fireEvent.click(screen.getByRole('button', { name: 'terralego.map.globe_control.disable' }));
+
+  expect(map.setProjection).toHaveBeenLastCalledWith({ type: 'mercator' });
+  expect(container.style.backgroundColor).toBe('');
+});
+
+it('should not offer the globe without projection support', () => {
+  renderTools(createMap());
+
+  expect(screen.queryByRole('button', { name: 'terralego.map.globe_control.enable' })).toBeNull();
+});

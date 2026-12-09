@@ -12,11 +12,6 @@ export const getRelatedLayers = (map, layerId) => {
     .filter(({ id }) => id.match(regexp) || id === `${layerId}-label`);
 };
 
-export function toggleLayerVisibility (map, layerId, visibility) {
-  getRelatedLayers(map, layerId)
-    .forEach(({ id }) => map.setLayoutProperty(id, 'visibility', visibility));
-}
-
 export function getOpacityProperty (type) {
   switch (type) {
     case 'background':
@@ -38,16 +33,6 @@ export function getOpacityProperty (type) {
     default:
       return null;
   }
-}
-
-export function setLayerOpacity (map, layerId, opacity) {
-  getRelatedLayers(map, layerId)
-    .forEach(layer => {
-      const property = getOpacityProperty(layer.type);
-      if (property) {
-        map.setPaintProperty(layer.id, property, opacity);
-      }
-    });
 }
 
 export function getLayerOpacity (map, layerId) {
@@ -138,55 +123,40 @@ export function getInteractionsOnEvent ({
   return interactions;
 }
 
-export function setInteractions ({ map, interactions, callback }) {
-  const eventsTypes = new Set(interactions.map(({ trigger = 'click' }) => trigger));
-  const interactionList = [];
+const EVENT_PROPS = {
+  click: 'onClick',
+  dblclick: 'onDblClick',
+  mousedown: 'onMouseDown',
+  mouseup: 'onMouseUp',
+  mousemove: 'onMouseMove',
+  contextmenu: 'onContextMenu',
+};
 
-  /**
-   * mouseover is a terralego specific event which equals to a mousemove mapbox
-   * event which watch when entering then leaving a feature
-   */
-  if (eventsTypes.has('mouseover')) {
-    eventsTypes.add('mousemove');
-    eventsTypes.delete('mouseover');
-  }
+const hoveredLayersOf = (map, interactions, features) => {
+  const featureLayerIds = new Set(features.map(({ layer: { id } }) => id));
+  const hovered = new Map();
+  interactions
+    .filter(({ trigger }) => trigger === 'mouseover')
+    .forEach(interaction => getRelatedLayers(map, interaction.id)
+      .filter(({ id }) => featureLayerIds.has(id))
+      .forEach(({ id }) => hovered.set(`${interaction.id}\u0000${id}`, interaction)));
+  return hovered;
+};
 
-  /**
-   * Mouseleave events for mouseover triggers
-   * /!\ this listener MUST be before the mousemove
-   */
-  interactions.forEach(interaction => {
-    const { id, trigger } = interaction;
-    if (trigger !== 'mouseover') return;
-    const eventType = 'mouseleave';
+export function interactionHandlers ({ map, interactions = [], callback }) {
+  if (!map) return {};
 
-    const listenerRelatedLayers = event => {
-      const { features = [] } = PREV_STATE;
-      const feature = features.find(({ layer: { id: layerId } }) => id === layerId);
-      callback({ event, map, layerId: id, interaction, feature, eventType });
-    };
-
-    getRelatedLayers(map, id).forEach(({ id: realLayer }) => {
-      map.on(eventType, realLayer, listenerRelatedLayers);
-      interactionList.push({ eventType, layerId: realLayer, listener: listenerRelatedLayers });
-    });
-  });
+  const eventsTypes = new Set(interactions.map(({ trigger = 'click' }) => (trigger === 'mouseover' ? 'mousemove' : trigger)));
 
   const listener = event => {
-    const { target, point, type: eventType } = event;
+    const { point, type: eventType } = event;
 
     let features;
     if (eventType === 'mousemove') {
       features = map.queryRenderedFeatures(point);
       PREV_STATE.features = features;
     }
-    const interactionsSpec = getInteractionsOnEvent({
-      eventType,
-      map: target,
-      point,
-      interactions,
-      features,
-    });
+    const interactionsSpec = getInteractionsOnEvent({ eventType, map, point, interactions, features });
 
     if (!interactionsSpec) return;
 
@@ -195,39 +165,39 @@ export function setInteractions ({ map, interactions, callback }) {
       callback({ event, map, layerId, feature, interaction, eventType }));
   };
 
-  const debounceListener = debounce(
-    listener,
-    200,
-  );
+  const debounceListener = debounce(listener, 200);
 
+  const handlers = {};
   eventsTypes.forEach(eventType => {
-    map.on(eventType, debounceListener);
-    interactionList.push({ eventType, listener: debounceListener });
+    if (EVENT_PROPS[eventType]) handlers[EVENT_PROPS[eventType]] = debounceListener;
   });
 
-  /**
-   *  Display a pointer cursor over click zones
-   */
-  const handleMove = ({ target, point }) => {
-    const interactionsSpec = getInteractionsOnEvent({
-      eventType: 'click',
-      map: target,
-      point,
-      interactions,
-    });
+  let hovered = new Map();
+  const leave = (event, left) => left.forEach(interaction => {
+    const { features = [] } = PREV_STATE;
+    const feature = features.find(({ layer: { id: layerId } }) => interaction.id === layerId);
+    callback({ event, map, layerId: interaction.id, interaction, feature, eventType: 'mouseleave' });
+  });
 
-    const canvas = target.getCanvas();
-    if (interactionsSpec) {
-      canvas.style.cursor = 'pointer';
-    } else {
-      canvas.style.cursor = '';
-    }
+  const onInteractiveMove = handlers.onMouseMove;
+  handlers.onMouseMove = event => {
+    const features = map.queryRenderedFeatures(event.point);
+    const nextHovered = hoveredLayersOf(map, interactions, features);
+    leave(event, [...hovered].filter(([key]) => !nextHovered.has(key)).map(([, interaction]) => interaction));
+    hovered = nextHovered;
+
+    const clickable = getInteractionsOnEvent({ eventType: 'click', map, point: event.point, interactions, features });
+    map.getCanvas().style.cursor = clickable ? 'pointer' : '';
+
+    onInteractiveMove?.(event);
   };
 
-  map.on('mousemove', handleMove);
-  interactionList.push({ eventType: 'mousemove', listener: handleMove });
+  handlers.onMouseOut = event => {
+    leave(event, [...hovered.values()]);
+    hovered = new Map();
+  };
 
-  return interactionList;
+  return handlers;
 }
 
 export function fitZoom ({ feature, map, padding = 0 }) {
@@ -235,21 +205,11 @@ export function fitZoom ({ feature, map, padding = 0 }) {
   map.fitBounds(bbox({ type: 'FeatureCollection', features }), { padding });
 }
 
-export function getControlName (control) {
-  if (typeof control === 'string') {
-    return control;
-  }
-  return control.props?.control || 'custom';
-}
-
 export default {
   LAYER_TYPES_ORDER,
-  toggleLayerVisibility,
   getOpacityProperty,
-  setLayerOpacity,
   getInteractionsOnEvent,
-  setInteractions,
+  interactionHandlers,
   checkContraints,
   fitZoom,
-  getControlName,
 };

@@ -95,15 +95,19 @@ export class PrintTool extends React.Component {
 
   titleSizeRef = React.createRef();
 
-  getPrintTitleElement () {
+  getPrintContainer () {
     const { map } = this.props;
-    const container = map.getContainer().parentElement;
+    const mapContainer = map.getContainer();
+    return mapContainer.closest('.interactive-map') || mapContainer.parentElement;
+  }
+
+  getPrintTitleElement () {
+    const container = this.getPrintContainer();
     return container.querySelector('.print-header__title');
   }
 
   getPrintHeaderElement () {
-    const { map } = this.props;
-    const container = map.getContainer().parentElement;
+    const container = this.getPrintContainer();
     return container.querySelector('.print-header');
   }
 
@@ -117,8 +121,7 @@ export class PrintTool extends React.Component {
   };
 
   handleHeaderLayoutChange = event => {
-    const { map } = this.props;
-    const container = map.getContainer().parentElement;
+    const container = this.getPrintContainer();
     const header = this.getPrintHeaderElement();
     const layout = event.target.value;
     container.style.setProperty('--print-header-layout', layout);
@@ -129,8 +132,7 @@ export class PrintTool extends React.Component {
   };
 
   updateHeaderDisplay = (showImage, showTitle) => {
-    const { map } = this.props;
-    const container = map.getContainer().parentElement;
+    const container = this.getPrintContainer();
     const header = this.getPrintHeaderElement();
     const shouldShowHeader = showImage || showTitle;
     container.style.setProperty('--print-header-display', shouldShowHeader ? 'flex' : 'none');
@@ -144,7 +146,7 @@ export class PrintTool extends React.Component {
   handleTitleToggle = event => {
     const { checked } = event.target;
     const { map } = this.props;
-    const container = map.getContainer().parentElement;
+    const container = this.getPrintContainer();
     container.style.setProperty('--print-title-display', checked ? 'block' : 'none');
     this.updateHeaderDisplay(this.state.showHeaderImage, checked);
     this.setState({ showTitle: checked }, () => {
@@ -161,37 +163,32 @@ export class PrintTool extends React.Component {
   };
 
   handleTitleSizeChange = event => {
-    const { map } = this.props;
-    const container = map.getContainer().parentElement;
+    const container = this.getPrintContainer();
     container.style.setProperty('--print-title-font-size', event.target.value);
   };
 
   handleTitleAlignChange = event => {
-    const { map } = this.props;
-    const container = map.getContainer().parentElement;
+    const container = this.getPrintContainer();
     container.style.setProperty('--print-title-align', event.target.value);
     this.setState({ titleAlign: event.target.value });
   };
 
   handleAttributionToggle = event => {
     const { checked } = event.target;
-    const { map } = this.props;
-    const container = map.getContainer().parentElement;
+    const container = this.getPrintContainer();
     container.style.setProperty('--print-attribution-display', checked ? 'block' : 'none');
     this.setState({ showAttribution: checked });
   };
 
   handleScaleToggle = event => {
     const { checked } = event.target;
-    const { map } = this.props;
-    const container = map.getContainer().parentElement;
+    const container = this.getPrintContainer();
     container.style.setProperty('--print-scale-display', checked ? 'block' : 'none');
     this.setState({ showScale: checked });
   };
 
   initTitleFromCSS () {
-    const { map } = this.props;
-    const container = map.getContainer().parentElement;
+    const container = this.getPrintContainer();
     const computedStyle = getComputedStyle(container);
     const printTitle = this.getPrintTitleElement();
 
@@ -213,8 +210,7 @@ export class PrintTool extends React.Component {
   }
 
   initHeaderFromCSS () {
-    const { map } = this.props;
-    const container = map.getContainer().parentElement;
+    const container = this.getPrintContainer();
     const computedStyle = getComputedStyle(container);
     const header = this.getPrintHeaderElement();
 
@@ -230,8 +226,7 @@ export class PrintTool extends React.Component {
   }
 
   initAttributionFromCSS () {
-    const { map } = this.props;
-    const container = map.getContainer().parentElement;
+    const container = this.getPrintContainer();
     const computedStyle = getComputedStyle(container);
 
     const display = computedStyle.getPropertyValue('--print-attribution-display').trim() || 'block';
@@ -239,8 +234,7 @@ export class PrintTool extends React.Component {
   }
 
   initScaleFromCSS () {
-    const { map } = this.props;
-    const container = map.getContainer().parentElement;
+    const container = this.getPrintContainer();
     const computedStyle = getComputedStyle(container);
 
     const display = computedStyle.getPropertyValue('--print-scale-display').trim() || 'block';
@@ -248,8 +242,7 @@ export class PrintTool extends React.Component {
   }
 
   initBorderRadiusFromCSS () {
-    const { map } = this.props;
-    const container = map.getContainer().parentElement;
+    const container = this.getPrintContainer();
     const computedStyle = getComputedStyle(container);
 
     // Lire les valeurs CSS par défaut
@@ -299,8 +292,7 @@ export class PrintTool extends React.Component {
       borderRadiusBottomRight,
       borderRadiusBottomLeft,
     } = this.state;
-    const { map } = this.props;
-    const container = map.getContainer().parentElement;
+    const container = this.getPrintContainer();
 
     let topLeft = 0;
     let topRight = 0;
@@ -342,7 +334,7 @@ export class PrintTool extends React.Component {
   setClasses () {
     const { orientation, isOpen } = this.state;
     const { map } = this.props;
-    const container = map.getContainer().parentElement;
+    const container = this.getPrintContainer();
     const isPortrait = orientation === ORIENTATION_PORTRAIT;
     const forDeletion = new Set([
       PRINT_CLASS_PREFIX,

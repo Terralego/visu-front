@@ -53,7 +53,6 @@ export const Visualizer = ({
     setViewConfig({
       ...newViewSettings,
       state: {
-        layersTreeState: new Map(),
         query: '',
         table: [],
       },

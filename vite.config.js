@@ -1,4 +1,6 @@
+import fs from 'node:fs';
 import path from 'node:path';
+import zlib from 'node:zlib';
 import { pathToFileURL } from 'node:url';
 
 import { defineConfig } from 'vite';
@@ -22,6 +24,37 @@ const tildeImporter = {
     return pathToFileURL(path.resolve(root, 'node_modules', url.slice(1)));
   },
 };
+const GLYPHS_DIR = path.resolve(root, 'node_modules/smp-noto-glyphs/fixtures/glyphs');
+const GLYPHS_URL = /^\/fonts\/(\d+-\d+)\.pbf$/;
+
+const glyphRanges = () => fs.readdirSync(GLYPHS_DIR)
+  .filter(file => file.endsWith('.pbf.gz'))
+  .map(file => file.replace('.pbf.gz', ''));
+
+const glyphRange = range => zlib.gunzipSync(fs.readFileSync(path.join(GLYPHS_DIR, `${range}.pbf.gz`)));
+
+const serveGlyphs = (req, res, next) => {
+  const match = GLYPHS_URL.exec(req.url.split('?')[0]);
+  if (!match) return next();
+  if (!glyphRanges().includes(match[1])) {
+    res.statusCode = 404;
+    return res.end();
+  }
+  res.setHeader('Content-Type', 'application/x-protobuf');
+  return res.end(glyphRange(match[1]));
+};
+
+const mapGlyphs = () => ({
+  name: 'map-glyphs',
+  configureServer (server) {
+    server.middlewares.use(serveGlyphs);
+  },
+  generateBundle () {
+    glyphRanges().forEach(range =>
+      this.emitFile({ type: 'asset', fileName: `fonts/${range}.pbf`, source: glyphRange(range) }));
+  },
+});
+
 const backend = process.env.BACKEND_PROXY || 'http://localhost:8000';
 
 const proxy = {
@@ -41,6 +74,7 @@ export default defineConfig(({ mode }) => {
           presets: [['@babel/preset-react', { runtime: 'automatic' }]],
         },
       }),
+      mapGlyphs(),
     ],
 
     define: {

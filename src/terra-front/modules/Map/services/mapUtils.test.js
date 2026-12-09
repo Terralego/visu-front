@@ -1,10 +1,8 @@
 import {
   getRelatedLayers,
-  toggleLayerVisibility,
   getOpacityProperty,
-  setLayerOpacity,
   getInteractionsOnEvent,
-  setInteractions,
+  interactionHandlers,
   checkContraints,
   fitZoom,
   PREV_STATE,
@@ -88,23 +86,6 @@ it('should get all layers related to main one', () => {
   }]);
 });
 
-it('should toggle layer visibility', () => {
-  const map = {
-    setLayoutProperty: vi.fn(),
-    getStyle,
-  };
-  toggleLayerVisibility(map, 'foo', 'visible');
-  expect(map.setLayoutProperty).toHaveBeenCalledWith('foo', 'visibility', 'visible');
-  map.setLayoutProperty.mockClear();
-  toggleLayerVisibility(map, 'foo', 'none');
-  expect(map.setLayoutProperty).toHaveBeenCalledWith('foo', 'visibility', 'none');
-  map.setLayoutProperty.mockClear();
-  toggleLayerVisibility(map, 'layer', 'visible');
-  expect(map.setLayoutProperty).toHaveBeenCalledWith('layer-0', 'visibility', 'visible');
-  expect(map.setLayoutProperty).toHaveBeenCalledWith('layer-unclustered-0', 'visibility', 'visible');
-  expect(map.setLayoutProperty).toHaveBeenCalledWith('layer-count-0', 'visibility', 'visible');
-});
-
 it('should get opacity property', () => {
   expect(getOpacityProperty('background')).toBe('background-opacity');
   expect(getOpacityProperty('fill')).toBe('fill-opacity');
@@ -115,19 +96,6 @@ it('should get opacity property', () => {
   expect(getOpacityProperty('fill-extrusion')).toBe('fill-extrusion-opacity');
   expect(getOpacityProperty('heatmap')).toBe('heatmap-opacity');
   expect(getOpacityProperty('foo')).toBe(null);
-});
-
-it('should set layer opacity', () => {
-  const map = {
-    setPaintProperty: vi.fn(),
-    getStyle,
-  };
-  setLayerOpacity(map, 'foo', 0);
-  expect(map.setPaintProperty).toHaveBeenCalledWith('foo', 'fill-opacity', 0);
-  map.setPaintProperty.mockClear();
-
-  setLayerOpacity(map, 'bar', 1);
-  expect(map.setPaintProperty).not.toHaveBeenCalled();
 });
 
 it('should get interaction on event', () => {
@@ -246,200 +214,126 @@ it('should get no interaction on event', () => {
 });
 
 
-describe('should set interactions', () => {
-  let listeners = [];
+describe('interactionHandlers', () => {
+  const canvas = { style: {} };
   const map = {
     getStyle,
     getLayoutProperty: vi.fn(() => 'visible'),
-    on: vi.fn((event, id, listener) => listeners.push({
-      event,
-      listener: listener || id,
-      id: listener ? id : null,
-    })),
+    getCanvas: () => canvas,
+    queryRenderedFeatures: vi.fn(() => []),
   };
+  const fooFeature = { layer: { id: 'foo' } };
+
   beforeEach(() => {
-    listeners = [];
+    map.queryRenderedFeatures.mockReturnValue([]);
+    canvas.style.cursor = '';
+    delete PREV_STATE.features;
   });
 
-  it('with click events', () => {
-    const interactions = [{
-      id: 'foo',
-      interaction: 'doSomething',
-    }, {
-      id: 'foo',
-      interaction: 'doSomethingOther',
-      trigger: 'mousedown',
-    }];
-    const callback = () => {};
-
-    const interactionList =  setInteractions({ map, interactions, callback });
-    expect(listeners.length).toBe(3);
-    expect(listeners[0].event).toBe('click');
-    expect(listeners[1].event).toBe('mousedown');
-    expect(listeners[2].event).toBe('mousemove');
-    expect(interactionList).toEqual([
-      { eventType: 'click', listener: listeners[0].listener },
-      { eventType: 'mousedown', listener: listeners[1].listener },
-      { eventType: 'mousemove', listener: listeners[2].listener },
-    ]);
+  it('returns no handler without a map', () => {
+    expect(interactionHandlers({ map: null, interactions: [{ id: 'foo' }] })).toEqual({});
   });
 
-  it('with mouseover events', () => {
-    const interactions = [{
-      id: 'foo',
-      interaction: 'doSomething',
-      trigger: 'mouseover',
-    }];
-    const callback = () => {};
-    setInteractions({ map, interactions, callback });
-    expect(listeners.length).toBe(3);
-    expect(listeners[0].event).toBe('mouseleave');
-    expect(listeners[1].event).toBe('mousemove');
-    expect(listeners[0].id).toBe('foo');
-    expect(listeners[2].event).toBe('mousemove');
+  it('maps each trigger to its react-map-gl prop', () => {
+    const handlers = interactionHandlers({
+      map,
+      interactions: [
+        { id: 'foo', interaction: 'a' },
+        { id: 'foo', interaction: 'b', trigger: 'mousedown' },
+        { id: 'foo', interaction: 'c', trigger: 'unknown' },
+      ],
+      callback: () => {},
+    });
+    expect(Object.keys(handlers).toSorted()).toEqual(['onClick', 'onMouseDown', 'onMouseMove', 'onMouseOut']);
   });
 
-  it('then call callback', () => {
-    const interactions = [{
-      id: 'foo',
-      interaction: 'doSomething',
-    }];
+  it('calls back for a click on a matching feature', () => {
+    const interactions = [{ id: 'foo', interaction: 'doSomething' }];
     const callback = vi.fn();
-    const event = { target: map, point: [1, 2], type: 'click' };
-    map.queryRenderedFeatures = () => [{
-      layer: {
-        id: 'foo',
-      },
-    }, {
-      layer: {
-        id: 'bar',
-      },
-    }, {
-      layer: {
-        id: 'foobar',
-      },
-    }];
+    const event = { point: [1, 2], type: 'click' };
+    map.queryRenderedFeatures.mockReturnValue([fooFeature, { layer: { id: 'bar' } }]);
 
-    setInteractions({ map, interactions, callback });
-    listeners[0].listener(event);
+    interactionHandlers({ map, interactions, callback }).onClick(event);
 
     expect(callback).toHaveBeenCalledWith({
       event,
       map,
       layerId: 'foo',
-      feature: {
-        layer: {
-          id: 'foo',
-        },
-      },
+      feature: fooFeature,
       interaction: interactions[0],
       eventType: 'click',
     });
   });
 
-  it('then call no callback', () => {
-    const interactions = [{
-      id: 'foo',
-      interaction: 'doSomething',
-    }];
+  it('does not call back when nothing matches', () => {
     const callback = vi.fn();
-    const event = { target: map, point: [1, 2] };
-    map.queryRenderedFeatures = () => [];
-
-    setInteractions({ map, interactions, callback });
-    listeners[0].listener(event);
-
+    interactionHandlers({ map, interactions: [{ id: 'foo', interaction: 'x' }], callback })
+      .onClick({ point: [1, 2], type: 'click' });
     expect(callback).not.toHaveBeenCalled();
   });
 
-  it('then call callback with mousemove', () => {
-    const interactions = [{
-      id: 'foo',
-      interaction: 'doSomething',
-      trigger: 'mouseover',
-    }];
+  it('calls back on mouseover then mouseleave when the pointer leaves the layer', () => {
+    const interactions = [{ id: 'foo', interaction: 'doSomething', trigger: 'mouseover' }];
     const callback = vi.fn();
-    const event = { target: map, point: [1, 2], type: 'mousemove' };
-    PREV_STATE.features = [{
-      layer: {
-        id: 'foo',
-      },
-    }];
-    map.queryRenderedFeatures = () => PREV_STATE.features;
+    const handlers = interactionHandlers({ map, interactions, callback });
+    const move = { point: [1, 2], type: 'mousemove' };
 
-    setInteractions({ map, interactions, callback });
-    listeners[0].listener(event);
-
+    map.queryRenderedFeatures.mockReturnValue([fooFeature]);
+    handlers.onMouseMove(move);
+    expect(callback).toHaveBeenCalledTimes(1);
     expect(callback).toHaveBeenCalledWith({
-      event,
+      event: move,
       map,
       layerId: 'foo',
-      feature: {
-        layer: {
-          id: 'foo',
-        },
-      },
-      interaction: interactions[0],
-      eventType: 'mouseleave',
-    });
-    callback.mockClear();
-
-    listeners[1].listener(event);
-
-    expect(listeners[1].event).toBe('mousemove');
-    expect(listeners[1].id).toBe(null);
-    expect(callback).toHaveBeenCalledWith({
-      event,
-      map,
-      layerId: 'foo',
+      feature: fooFeature,
       interaction: interactions[0],
       eventType: 'mousemove',
-      feature: {
-        layer: {
-          id: 'foo',
-        },
-      },
     });
     callback.mockClear();
 
-    delete PREV_STATE.features;
-    listeners[0].listener(event);
+    handlers.onMouseMove(move);
+    expect(callback.mock.calls.map(([{ eventType }]) => eventType)).toEqual(['mousemove']);
+    callback.mockClear();
 
+    map.queryRenderedFeatures.mockReturnValue([]);
+    handlers.onMouseMove(move);
+    expect(callback).toHaveBeenCalledTimes(1);
     expect(callback).toHaveBeenCalledWith({
-      event,
+      event: move,
       map,
       layerId: 'foo',
+      feature: fooFeature,
       interaction: interactions[0],
       eventType: 'mouseleave',
     });
   });
 
-  it('and display pointer cursor', () => {
-    const interactions = [{
-      id: 'foo',
-      interaction: 'doSomething',
-    }];
-    const callback = () => {};
-    const canvas = { style: {} };
-    map.getCanvas = vi.fn(() => canvas);
-    map.queryRenderedFeatures = () => [{
-      layer: {
-        id: 'foo',
-      },
-    }];
+  it('calls back mouseleave when the pointer leaves the map', () => {
+    const interactions = [{ id: 'foo', interaction: 'doSomething', trigger: 'mouseover' }];
+    const callback = vi.fn();
+    const handlers = interactionHandlers({ map, interactions, callback });
+    map.queryRenderedFeatures.mockReturnValue([fooFeature]);
+    handlers.onMouseMove({ point: [1, 2], type: 'mousemove' });
+    callback.mockClear();
 
-    setInteractions({ map, interactions, callback });
+    const out = { type: 'mouseout' };
+    handlers.onMouseOut(out);
+    expect(callback).toHaveBeenCalledWith(expect.objectContaining({ event: out, layerId: 'foo', eventType: 'mouseleave' }));
+    callback.mockClear();
 
-    listeners[1].listener({ target: map, point: [1, 2] });
+    handlers.onMouseOut(out);
+    expect(callback).not.toHaveBeenCalled();
+  });
 
-    expect(map.getCanvas).toHaveBeenCalled();
+  it('displays a pointer cursor over click zones', () => {
+    const handlers = interactionHandlers({ map, interactions: [{ id: 'foo', interaction: 'x' }], callback: () => {} });
+
+    map.queryRenderedFeatures.mockReturnValue([fooFeature]);
+    handlers.onMouseMove({ point: [1, 2], type: 'mousemove' });
     expect(canvas.style.cursor).toBe('pointer');
 
-    map.queryRenderedFeatures = () => [];
-
-    listeners[1].listener({ target: map, point: [1, 2] });
-
-    expect(map.getCanvas).toHaveBeenCalled();
+    map.queryRenderedFeatures.mockReturnValue([]);
+    handlers.onMouseMove({ point: [1, 2], type: 'mousemove' });
     expect(canvas.style.cursor).toBe('');
   });
 });

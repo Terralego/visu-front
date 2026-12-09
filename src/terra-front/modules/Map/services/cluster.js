@@ -1,3 +1,5 @@
+import { REGULAR_FONT } from '../helpers/glyphs';
+
 export const PREFIX_SOURCE = 'cluster-source';
 export const PREFIX_UNCLUSTERED = 'unclustered';
 export const PREFIX_COUNT = 'count';
@@ -14,20 +16,27 @@ export const getPaintExpression = (steps, values) => ['case',
   []),
 ];
 
-export const createClusterLayers = ({
-  map, layer, radius, minzoom = 0, maxzoom = 24, index,
-}) => {
+const withoutUndefined = object =>
+  Object.fromEntries(Object.entries(object).filter(([, value]) => value !== undefined));
+
+export const ghostLayerId = id => `${id}-cluster-data`;
+
+const radiiOf = (radius, minzoom, maxzoom) => (Array.isArray(radius) ? radius : [{ value: radius }])
+  .map(({ value, minzoom: from = minzoom, maxzoom: to = maxzoom }) => ({ value, minzoom: from, maxzoom: to }));
+
+export const clusterStyle = (layer, mapMaxZoom = 24) => {
   const {
     id,
     source,
     'source-layer': sourceLayer,
     cluster: {
-      maxZoom: clusterMaxZoom = Math.floor(map.getMaxZoom()) + 1,
+      radius,
+      maxZoom: clusterMaxZoom = Math.floor(mapMaxZoom) + 1,
       steps,
       sizes,
       colors,
       font: {
-        family = ['DIN Offc Pro Medium', 'Arial Unicode MS Bold'],
+        family = [REGULAR_FONT],
         color = '#000000',
       } = {},
       border = 5,
@@ -35,28 +44,22 @@ export const createClusterLayers = ({
     },
     paint: layerPaint = {},
     layout: layerLayout = {},
+    filter,
     ...layerProps
   } = layer;
-  const clusterSourceName = `${layer.id}-${PREFIX_SOURCE}-${index}`;
-  const { filter } = layerProps;
+  const { minzoom: layerMinzoom = 0, maxzoom: layerMaxzoom = 24 } = layer;
 
-  /**
-   * The new source filled with features from tiles converted to geojson
-   */
-  map.addSource(clusterSourceName, {
-    type: 'geojson',
-    data: {
-      type: 'FeatureCollection',
-      features: [],
-    },
-    cluster: true,
-    clusterMaxZoom,
-    clusterRadius: radius,
-    maxzoom: clusterMaxZoom,
-    filter, // filter on the source enable cluster filtering
+  const ghost = withoutUndefined({
+    id: ghostLayerId(id),
+    type: 'circle',
+    source,
+    'source-layer': sourceLayer,
+    minzoom: layerMinzoom,
+    maxzoom: layerMaxzoom,
+    paint: { 'circle-color': 'transparent' },
   });
 
-  const paint = {
+  const clusterLayerPaint = {
     ...clusterPaint,
     'circle-radius': getPaintExpression(steps, sizes),
     'circle-color': getPaintExpression(steps, colors),
@@ -65,142 +68,98 @@ export const createClusterLayers = ({
     'circle-stroke-color': getPaintExpression(steps, colors),
   };
 
-  /**
-   * The clustered layer
-   */
-  map.addLayer({
-    ...layerProps,
-    id: `${id}-${index}`,
-    type: 'circle',
-    source: clusterSourceName,
-    filter: ['has', 'point_count'],
-    paint: { ...paint },
-    minzoom,
-    maxzoom,
+  const groups = radiiOf(radius, layerMinzoom, layerMaxzoom).map(({ value, minzoom, maxzoom }, index) => {
+    const sourceId = `${id}-${PREFIX_SOURCE}-${index}`;
+    return {
+      source: withoutUndefined({
+        id: sourceId,
+        type: 'geojson',
+        cluster: true,
+        clusterMaxZoom,
+        clusterRadius: value,
+        maxzoom: clusterMaxZoom,
+        filter,
+      }),
+      layers: [
+        {
+          ...layerProps,
+          id: `${id}-${index}`,
+          type: 'circle',
+          source: sourceId,
+          filter: ['has', 'point_count'],
+          paint: clusterLayerPaint,
+          minzoom,
+          maxzoom,
+        },
+        {
+          type: 'circle',
+          ...layerProps,
+          id: `${id}-${PREFIX_UNCLUSTERED}-${index}`,
+          source: sourceId,
+          filter: ['!', ['has', 'point_count']],
+          paint: layerPaint,
+          layout: layerLayout,
+          minzoom,
+          maxzoom,
+        },
+        {
+          ...layerProps,
+          id: `${id}-${PREFIX_COUNT}-${index}`,
+          type: 'symbol',
+          source: sourceId,
+          filter: ['has', 'point_count'],
+          layout: {
+            'text-field': '{point_count_abbreviated}',
+            'text-font': family,
+            'text-size': getPaintExpression(steps, sizes),
+            'text-allow-overlap': true,
+          },
+          paint: { 'text-color': color },
+          minzoom,
+          maxzoom,
+        },
+      ],
+    };
   });
 
-  /**
-   * The no-clustered layer
-   */
-  map.addLayer({
-    type: 'circle',
-    ...layerProps,
-    id: `${id}-${PREFIX_UNCLUSTERED}-${index}`,
-    source: clusterSourceName,
-    filter: ['!', ['has', 'point_count']],
-    paint: { ...layerPaint },
-    layout: { ...layerLayout },
-    minzoom,
-    maxzoom,
-  });
-
-  /**
-   * The count layer
-   */
-  map.addLayer({
-    ...layerProps,
-    id: `${id}-${PREFIX_COUNT}-${index}`,
-    type: 'symbol',
-    source: clusterSourceName,
-    filter: ['has', 'point_count'],
-    layout: {
-      'text-field': '{point_count_abbreviated}',
-      'text-font': family,
-      'text-size': getPaintExpression(steps, sizes),
-      'text-allow-overlap': true,
-    },
-    paint: {
-      'text-color': color,
-    },
-    minzoom,
-    maxzoom,
-  });
+  return { ghost, groups };
 };
 
-export const updateCluster = (map, layer, onClusterUpdate = ({ features }) => features) => {
+export const clusterFeatures = (map, layer, onClusterUpdate = ({ features }) => features) => {
   const {
-    id, /* mapbox layer id */
+    id,
     source,
     'source-layer': sourceLayer,
     minzoom: layerMinzoom = 0,
     maxzoom: layerMaxzoom = 24,
-    cluster: {
-      radius: clusterRadius,
-    },
-    ...extraLayerData // Allow to give extra information
+    cluster,
+    ...extraLayerData
   } = layer;
-  const ghostLayerId = `${id}-cluster-data`;
-  if (!map.getLayer(ghostLayerId)) {
-    /**
-     * A ghost layer to force data to be fetched
-     */
-    map.addLayer({
-      id: `${id}-cluster-data`,
-      type: 'circle',
-      source,
-      'source-layer': sourceLayer,
-      minzoom: layerMinzoom,
-      maxzoom: layerMaxzoom,
-      paint: {
-        'circle-color': 'transparent',
-      },
-    });
-  }
   const zoom = map.getZoom();
-
-  const sources = (Array.isArray(clusterRadius)
-    ? [...clusterRadius]
-    : [{ value: clusterRadius }])
-    .map(({ value, minzoom = layerMinzoom, maxzoom = layerMaxzoom }, index) => {
-      const clusterSourceName = `${id}-${PREFIX_SOURCE}-${index}`;
-      if (!map.getSource(clusterSourceName)) {
-        createClusterLayers({
-          map,
-          layer,
-          radius: value,
-          minzoom,
-          maxzoom,
-          index,
-        });
-      }
-      return clusterSourceName;
-    });
-
-  if (layerMinzoom > zoom || layerMaxzoom < zoom) return;
+  if (layerMinzoom > zoom || layerMaxzoom < zoom) return null;
 
   const allFeatures = Array.from(
     map.querySourceFeatures(source, { sourceLayer })
-      .reduce((all, feature) => {
-        const { properties: { _id: featureId } } = feature;
-        all.set(featureId, feature);
-        return all;
-      }, new Map()).values(),
+      .reduce((all, feature) => all.set(feature.properties._id, feature), new Map())
+      .values(),
   );
 
-  const features = onClusterUpdate({
-    layer: id, /* mapobx layer id */
+  return onClusterUpdate({
+    layer: id,
     features: allFeatures,
     source,
     sourceLayer,
     ...extraLayerData,
-  });
-
-  sources.forEach(clusterSourceName => {
-    map.getSource(clusterSourceName).setData({
-      type: 'FeatureCollection',
-      features,
-    });
-  });
+  }) || [];
 };
 
 export const getClusteredFeatures = (map, feature = {}) => new Promise(resolve => {
   const { source, properties: { cluster, cluster_id: clusterId } = {} } = feature;
   if (!cluster) resolve(null);
   else {
-    map.getSource(source).getClusterLeaves(clusterId, -1, 0, (err, features = null) =>
-      resolve(features));
+    map.getSource(source).getClusterLeaves(clusterId, -1, 0)
+      .then(features => resolve(features || null), () => resolve(null));
   }
 });
 
-
-export default { updateCluster, getClusteredFeatures };
+export default { clusterStyle, clusterFeatures, getClusteredFeatures };

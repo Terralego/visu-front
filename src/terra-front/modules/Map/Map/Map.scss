@@ -4,43 +4,35 @@
   height: 100%;
   width: auto;
 
-  .mapboxgl-map {
+  .maplibregl-map {
     height: 100%;
     width: auto;
   }
 }
 
-.mapboxgl-ctrl-top-left,
-.mapboxgl-ctrl-top-right,
-.mapboxgl-ctrl-bottom-left,
-.mapboxgl-ctrl-bottom-right {
-  z-index: 30;
+.tf-map {
+  .maplibregl-ctrl-top-left,
+  .maplibregl-ctrl-top-right,
+  .maplibregl-ctrl-bottom-left,
+  .maplibregl-ctrl-bottom-right {
+    z-index: 30;
+  }
 }
 
-.mapboxgl-ctrl-top-right {
+.maplibregl-ctrl-top-right {
   display: flex;
   flex-direction: column;
-
-  & > mapboxgl-ctrl-group {
-    order: 0;
-  }
-  & > .mapboxgl-ctrl-share {
-    order: 1;
-  }
-  & > .mapboxgl-ctrl-declaration {
-    order: 2;
-  }
 }
 
-// Avoid .mapboxgl-ctrl-group to override .bp3-button
-.mapboxgl-ctrl-group .bp3-button {
+// Avoid .maplibregl-ctrl-group to override .bp3-button
+.maplibregl-ctrl-group .bp3-button {
   display: inline-flex;
   width: auto;
   height: auto;
 }
 
-// Taken from .mapboxgl-ctrl-group > button
-.mapboxgl-ctrl-icon {
+// Taken from .maplibregl-ctrl-group > button
+.maplibregl-ctrl-icon {
   width: 30px;
   height: 30px;
   border: 0;
@@ -48,66 +40,24 @@
   cursor: pointer;
 }
 
-.mapbox-gl-draw_ctrl-draw-btn {
-  &:hover,
-  &:focus {
-    background-color: rgba(0, 0, 0, 0.05);
-  }
-
-  &.active {
-    opacity: 0.5;
-  }
-}
-
-.mapboxgl-ctrl .bp3-icon {
+.maplibregl-ctrl .bp3-icon {
   opacity: 0.7;
   cursor: pointer;
 }
 
-.bp3-dark .mapboxgl-ctrl-group {
+.bp3-dark .maplibregl-ctrl-group {
   box-shadow: 0 0 0 1px rgba(16, 22, 26, .4);
   background-color: #394b59;
   color: $pt-dark-text-color;
 
-  .mapboxgl-ctrl-icon {
+  .maplibregl-ctrl-icon {
     border-color: rgba(16, 22, 26, .4);
     filter: invert(100%);
-  }
-
-  &.mapboxgl-ctrl-home,
-  &.mapboxgl-ctrl-print,
-  &.mapboxgl-ctrl-share,
-  &.mapboxgl-ctrl-report,
-  .mapboxgl-ctrl-background-styles {
-    button:hover,
-    button:focus {
-      background-color: #435461;
-    }
-  }
-
-  &.mapboxgl-ctrl-declaration {
-    button {
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      filter: invert(0%);
-      color: $pt-dark-text-color;
-      opacity: 0.8;
-    }
   }
 
   .bp3-popover-target button {
     filter: invert(0%);
     color: $pt-dark-text-color;
   }
-
-  .mapbox-gl-draw_ctrl-draw-btn {
-    filter: invert(80%);
-  }
 }
 
-.mapboxgl-ctrl--disabled {
-  pointer-events: none;
-  opacity: .4;
-  cursor: not-allowed;
-}

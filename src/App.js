@@ -22,7 +22,7 @@ const App = ({ env: { API_HOST } }) => (
   <ApiProvider host={API_HOST}>
     <AuthProvider>
       <CssVarsProvider theme={theme}>
-        <StateProvider>
+        <StateProvider updateHash={false}>
           <BrowserRouter>
             <Suspense fallback={<Loading />}>
               <Main />

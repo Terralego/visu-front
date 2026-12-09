@@ -2,45 +2,31 @@ import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import PropTypes from 'prop-types';
 import classnames from 'classnames';
 import { Button, Intent } from '@blueprintjs/core';
-import { toggleLayerVisibility } from '../../Map/services/mapUtils';
 import translateMock from '../../../utils/translate';
 
 import './styles.scss';
 
-const toggleLayers = map => ({ layers, active }) =>
-  layers.forEach(layerId =>
-    toggleLayerVisibility(map, layerId, active ? 'visible' : 'none'));
-
-const resetLayers = map => ({ layers = [] }) => {
-  toggleLayers(map)({
-    layers,
-    active: false,
-  });
-};
-
 export const Story = ({
-  map, story: { beforeEach = [], slides }, setLegends, translate, onLoadLayerData,
+  map, story: { slides }, setLegends, translate, onLoadLayerData, onStepChange, initialStep,
 }) => {
-  const [step, setStep] = useState(0);
+  const [step, setStep] = useState(() => (
+    Number.isInteger(initialStep) && initialStep > 0 && initialStep < slides.length ? initialStep : 0
+  ));
 
   const slideCount = slides.length - 1;
 
-  const { layouts = [], legends, layerNode } = useMemo(() => slides[step], [slides, step]);
+  const { legends, layerNode } = useMemo(() => slides[step], [slides, step]);
 
   useEffect(() => {
     if (!map) return;
-
-    const doToggle = () => {
-      beforeEach.forEach(resetLayers(map));
-      layouts.forEach(toggleLayers(map));
-    };
-
     if (layerNode && !layerNode.fetched && onLoadLayerData) {
-      onLoadLayerData(layerNode, { hidden: true }).then(doToggle);
-    } else {
-      doToggle();
+      onLoadLayerData(layerNode, { hidden: true });
     }
-  }, [map, beforeEach, layouts, layerNode, onLoadLayerData]);
+  }, [map, layerNode, onLoadLayerData]);
+
+  useEffect(() => {
+    onStepChange(step, layerNode);
+  }, [step, layerNode, onStepChange]);
 
   useEffect(() => {
     setLegends(legends);
@@ -104,6 +90,7 @@ export const Story = ({
 
 Story.propTypes = {
   map: PropTypes.shape({}),
+  initialStep: PropTypes.number,
   story: PropTypes.shape({
     beforeEach: PropTypes.arrayOf(PropTypes.shape({
       layers: PropTypes.arrayOf(PropTypes.string),
@@ -128,12 +115,15 @@ Story.propTypes = {
   setLegends: PropTypes.func,
   translate: PropTypes.func,
   onLoadLayerData: PropTypes.func,
+  onStepChange: PropTypes.func,
 };
 
 Story.defaultProps = {
   map: undefined,
+  initialStep: 0,
   setLegends: () => {},
   onLoadLayerData: null,
+  onStepChange: () => {},
   translate: translateMock({
     'terralego.visualizer.story.start': 'Start',
     'terralego.visualizer.story.next': 'Next',

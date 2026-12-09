@@ -5,9 +5,7 @@ import context from '../context';
 const { Provider } = context;
 
 export class ViewProvider extends React.Component {
-  state = {
-    layersTreeState: new Map(),
-  };
+  state = {};
 
   componentWillUnmount () {
     this.isUnmount = true;
@@ -20,17 +18,6 @@ export class ViewProvider extends React.Component {
     onViewStateUpdate({ map: mapState });
   };
 
-  setLayersTreeState = layersTreeState =>
-    !this.isUnmount && this.setState({ layersTreeState });
-
-  setLayerState = ({ layer, state }) => {
-    const { layersTreeState: prevLayersTreeState } = this.state;
-    const layersTreeState = new Map(prevLayersTreeState);
-    const newState = { ...layersTreeState.get(layer), ...state };
-    layersTreeState.set(layer, newState);
-    this.setLayersTreeState(layersTreeState);
-  };
-
   searchQuery = query => {
     const { onViewStateUpdate } = this.props;
     onViewStateUpdate({ query });
@@ -41,6 +28,8 @@ export class ViewProvider extends React.Component {
   render () {
     const {
       children,
+      layersTreeState,
+      setLayerState,
       view: {
         state: {
           query,
@@ -48,10 +37,8 @@ export class ViewProvider extends React.Component {
         } = {},
       },
     } = this.props;
-    const { map, mapIsResizing, bbox, layersTreeState } = this.state;
+    const { map, mapIsResizing, bbox } = this.state;
     const {
-      setLayersTreeState,
-      setLayerState,
       setMap,
       setMapState,
       setVisibleBoundingBox,
@@ -59,7 +46,6 @@ export class ViewProvider extends React.Component {
     } = this;
     const value = {
       layersTreeState,
-      setLayersTreeState,
       setLayerState,
       query,
       map,

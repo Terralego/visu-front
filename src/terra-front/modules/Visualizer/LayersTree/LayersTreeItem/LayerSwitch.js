@@ -1,4 +1,4 @@
-import React, { useContext } from 'react';
+import React, { useContext, useEffect, useState } from 'react';
 import { Switch } from '@mui/material';
 import { Intent } from '@blueprintjs/core';
 import PropTypes from 'prop-types';
@@ -13,6 +13,16 @@ const DEFAULT_TRANSLATE = translateMock({
 
 const useWarningZoom = (layer, isActive) => {
   const { map, translate = DEFAULT_TRANSLATE } = useContext(context) || {};
+  const [, setZoom] = useState(null);
+
+  useEffect(() => {
+    if (!map || !isActive) return undefined;
+    const update = () => setZoom(map.getZoom());
+    map.on('zoomend', update);
+    return () => {
+      map.off('zoomend', update);
+    };
+  }, [map, isActive]);
 
   if (!isActive || !layer?.fetched || !map) {
     return { showWarning: false, minZoomLayer: null, translate };

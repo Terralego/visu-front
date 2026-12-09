@@ -2,16 +2,16 @@
 import centroid from '@turf/centroid';
 import classnames from 'classnames';
 import debounce from 'lodash.debounce';
-import mapBoxGl from 'mapbox-gl';
+import maplibregl from 'maplibre-gl';
 import PropTypes from 'prop-types';
 import React from 'react';
 import ReactDOM from 'react-dom';
 import { Box } from '@mui/material';
 import { v4 as uuid } from 'uuid';
 import { connectState } from '../../State/context';
-import MapComponent, { DEFAULT_CONTROLS } from '../Map';
+import MapComponent from '../Map';
 import { getClusteredFeatures } from '../services/cluster';
-import { fitZoom, setInteractions } from '../services/mapUtils';
+import { fitZoom, interactionHandlers } from '../services/mapUtils';
 
 import Legend from './components/Legend';
 import groupLegendsByLayer from './components/Legend/groupLegends';
@@ -41,13 +41,11 @@ const generateTooltipContainer = ({ fetchProperties, properties, template, conte
   return container;
 };
 
-export const getHighlightLayerId = (layerId, type = 'fill') => `${type}-${layerId}-highlight`;
-
 /**
  * Determine if provided event target is from Map
  *
  * @param {Object} target Event target
- * @param {Object} map MapboxGL map instance
+ * @param {Object} map MapLibre map instance
  * @returns {boolean}
  */
 const isOverMap = (target, map) => {
@@ -64,7 +62,7 @@ const isOverMap = (target, map) => {
 
   // Event IS from an element of Map
 
-  const mapControlGroups = mapContainer.querySelectorAll('.mapboxgl-ctrl-group');
+  const mapControlGroups = mapContainer.querySelectorAll('.maplibregl-ctrl-group');
   const isPointerOverControl = [...mapControlGroups].some(element => element.contains(target));
 
   // Event is from a Map control button (so, no directly from Map)
@@ -86,8 +84,6 @@ const getUniqueLegends = legends => {
   );
   return uniques;
 };
-
-export const DEFAULT_INTERACTIVE_MAP_CONTROLS = [...DEFAULT_CONTROLS];
 
 export class InteractiveMap extends React.Component {
   static propTypes = {
@@ -149,18 +145,20 @@ export class InteractiveMap extends React.Component {
     hideLegends: PropTypes.bool,
     onInit: PropTypes.func,
     onStyleChange: PropTypes.func,
+    onHighlightChange: PropTypes.func,
+    onBasemapChange: PropTypes.func,
   };
 
   static defaultProps = {
-    backgroundStyle: 'mapbox://styles/mapbox/light-v9',
+    backgroundStyle: { version: 8, sources: {}, layers: [] },
     interactions: [],
     legends: [],
     hideLegends: false,
     onInit() {},
     onStyleChange() {},
+    onHighlightChange() {},
+    onBasemapChange: null,
   };
-
-  interactionsEnable = true;
 
   popups = new Map();
 
@@ -174,8 +172,6 @@ export class InteractiveMap extends React.Component {
     popup.remove();
     this.popups.delete(layerId);
   }, 100);
-
-  highlightedLayers = new Map();
 
   constructor(props) {
     super(props);
@@ -196,13 +192,13 @@ export class InteractiveMap extends React.Component {
     this.state = {
       selectedBackgroundStyle,
       legends: [],
+      interactionHandlers: {},
     };
   }
 
   componentDidMount() {
     const { onInit } = this.props;
     onInit(this);
-    this.syncControls();
 
     this.mouseMoveListener = ({ target }) => {
       if (!this.map) return;
@@ -230,22 +226,16 @@ export class InteractiveMap extends React.Component {
   componentDidUpdate({
     interactions: prevInteractions,
     legends: prevLegends,
-    controls: prevControls,
-    backgroundStyle: prevBackgroundStyle,
     declarationMarker: prevDeclarationMarker,
   }) {
-    const { interactions, legends, controls, backgroundStyle, declarationMarker } = this.props;
+    const { interactions, legends, declarationMarker } = this.props;
 
     if (interactions !== prevInteractions) {
-      this.setInteractions(prevInteractions);
+      this.setInteractions();
     }
 
     if (JSON.stringify(legends) !== JSON.stringify(prevLegends)) {
       this.addUuidToLegends();
-    }
-
-    if (controls !== prevControls || backgroundStyle !== prevBackgroundStyle) {
-      this.syncControls();
     }
 
     if (JSON.stringify(declarationMarker) !== JSON.stringify(prevDeclarationMarker)) {
@@ -255,7 +245,6 @@ export class InteractiveMap extends React.Component {
 
   componentWillUnmount() {
     document.body.removeEventListener('mousemove', this.mouseMoveListener);
-    this.map?.off('styledata', this.rebindInteractionsOnNewLayers);
     if (this.declarationMarker) {
       this.declarationMarker.remove();
     }
@@ -281,33 +270,18 @@ export class InteractiveMap extends React.Component {
     const { onMapLoaded = () => {} } = this.props;
     this.map = map;
     this.setInteractions();
-    this.layersSignature = this.getLayersSignature();
-    map.on('styledata', this.rebindInteractionsOnNewLayers);
     this.updateDeclarationMarker();
     onMapLoaded(map);
   };
 
-  getLayersSignature = () => {
-    const { map } = this;
-    if (!map?.getStyle) return '';
-    return (map.getStyle()?.layers || []).map(({ id }) => id).join(',');
-  };
-
-  rebindInteractionsOnNewLayers = () => {
-    const signature = this.getLayersSignature();
-    if (signature === this.layersSignature) return;
-    this.layersSignature = signature;
-
-    const { interactions } = this.props;
-    if (interactions?.length) this.setInteractions(interactions);
-  };
-
   onBackgroundChange = selectedBackgroundStyle => {
-    const { backgroundStyle = [] } = this.props;
+    const { backgroundStyle = [], onBasemapChange } = this.props;
     const backgroundArray = Array.isArray(backgroundStyle) ? backgroundStyle : [backgroundStyle];
     const selectedBasemap = backgroundArray.find(({ url }) => url === selectedBackgroundStyle);
 
-    if (selectedBasemap) {
+    if (selectedBasemap && onBasemapChange) {
+      onBasemapChange(selectedBasemap.id);
+    } else if (selectedBasemap) {
       const url = new URL(window.location);
       const searchParams = new URLSearchParams(url.hash.substring(1));
       searchParams.set('basemap', selectedBasemap.id);
@@ -321,43 +295,20 @@ export class InteractiveMap extends React.Component {
   getOriginalTarget = ({ originalEvent }) =>
     originalEvent.relatedTarget || originalEvent.explicitOriginalTarget;
 
-  async setInteractions(prevInteractions) {
+  setInteractions() {
     const { map } = this;
-
     if (!map) return;
 
-    const interactionList = this.interactionList || [];
     const { interactions } = this.props;
-
-    if (prevInteractions?.length && interactionList.length) {
-      interactionList.forEach(interaction => {
-        if (interaction.layerId) {
-          map.off(interaction.eventType, interaction.layerId, interaction.listener);
-          return;
-        }
-        map.off(interaction.eventType, interaction.listener);
-      });
-      this.interactionList = [];
-      // Since the handleMove event listener has also been removed
-      // the cursor often gets stuck on the `pointer`
-      const canvas = map.getCanvas?.();
-      if (canvas?.style) {
-        canvas.style.cursor = '';
-      }
-    }
-    if (interactions?.length) {
-      const nextInteractionList = setInteractions({
+    map.getCanvas().style.cursor = '';
+    this.setState({
+      interactionHandlers: interactionHandlers({
         map,
         interactions,
         callback: config => this.triggerInteraction(config),
-      });
-      this.interactionList = nextInteractionList;
-    }
+      }),
+    });
   }
-
-  setInteractionsEnable = isEnable => {
-    this.interactionsEnable = isEnable;
-  };
 
   addUuidToLegends = () => {
     const { legends } = this.props;
@@ -365,72 +316,6 @@ export class InteractiveMap extends React.Component {
     this.setState({
       legends: uuidLegends,
     });
-  };
-
-  removeHighlight = ({ layerId, featureId }) => {
-    const { map } = this;
-    if (!map || !layerId) return;
-
-    const highlightedLayer = this.highlightedLayers.get(layerId);
-
-    if (!highlightedLayer) return;
-
-    const { layersState: { ids: prevIds = [] } = {} } = highlightedLayer;
-
-    const ids = prevIds.filter(id => id !== featureId);
-
-    if (ids.length === prevIds.length) return;
-
-    this.highlightedLayers.set(layerId, {
-      ...highlightedLayer,
-      layersState: {
-        ...highlightedLayer.layersState,
-        ids,
-      },
-    });
-    this.highlight();
-  };
-
-  /**
-   * Adds an highlight on a feature in a layer
-   *
-   * @param {string} layerId ID of the layer containing the feature
-   * @param {string\|integer} featureId ID of the feature to search on
-   * @param {string} [propertyId=_id]
-   *   Property name to search on
-   *   Will search this key in the `properties`object of the feature.
-   * @param {string} highlightColor
-   *   Color to set on the feature depending on layer type:
-   *   If a layer named `${type}-${layerId}-highlight` is found, this layer will
-   *   be used and filtered on the feature ID.
-   *   Else depending on the layer type, it will add another layer with `source`
-   *   as source and (line|fill|circle)-color set to `highlightColor`.
-   *   For a symbol layer, it is advised to add the layer named as before with
-   *   `filter: false` set by default.
-   * @param {string} [source=false]
-   *   The source of the layer added if no layer named
-   *   `${type}-${layerId}-highlight` is found
-   * @param {boolean} [unique=false]
-   *   If true, only one feature is to be highlighted at once
-   */
-  addHighlight = ({
-    layerId,
-    featureId,
-    propertyId = '_id',
-    highlightColor = 'hsl(59, 100%, 50%)',
-    source = false,
-    unique = false,
-  }) => {
-    if (!layerId || !source) return;
-
-    const { layersState: { ids = [] } = {} } = this.highlightedLayers.get(layerId) || {};
-    const layersState = {
-      ids: unique ? [featureId] : [...ids, !ids.includes(featureId) && featureId].filter(a => a),
-      highlightColor,
-    };
-
-    this.highlightedLayers.set(layerId, { layersState, source, propertyId });
-    this.highlight();
   };
 
   /**
@@ -450,8 +335,8 @@ export class InteractiveMap extends React.Component {
    * @param {string} [content] - Tooltip content if no template given
    * @param {Object} [fetchProperties] - Tooltip template fetch properties
    * @param {Object} clusteredFeatures - All the features in the cluster
-   * @param {Object} popupOptions - Mapbox popup options
-   *   (className, maxWidth, etc) see Mapbox doc for full options list
+   * @param {Object} popupOptions - MapLibre popup options
+   *   (className, maxWidth, etc) see MapLibre doc for full options list
    *
    * @see modules/Template
    * @see ./components/Tooltip
@@ -500,7 +385,7 @@ export class InteractiveMap extends React.Component {
       this.popups.forEach(({ popup }) => popup.remove());
       this.popups.clear();
     }
-    const popup = new mapBoxGl.Popup(popupOptions);
+    const popup = new maplibregl.Popup(popupOptions);
     popup.once('close', () => this.popups.delete(layerId));
     this.popups.set(layerId, { popup, content: container.innerHTML, type });
     popup.setLngLat(lnglat);
@@ -531,12 +416,10 @@ export class InteractiveMap extends React.Component {
     }
 
     if (declarationMarker && declarationMarker.lng && declarationMarker.lat) {
-      this.declarationMarker = new mapBoxGl.Marker()
+      this.declarationMarker = new maplibregl.Marker()
         .setLngLat([declarationMarker.lng, declarationMarker.lat])
         .addTo(map);
     }
-
-    this.highlight();
   };
 
   flyTo(feature, targetZoom = 12) {
@@ -558,139 +441,7 @@ export class InteractiveMap extends React.Component {
     map.fire('updateMap');
   }
 
-  highlight() {
-    const { map } = this;
-    const { declarationMarker } = this.props;
-    const shouldHideHighlight = declarationMarker && declarationMarker.lng && declarationMarker.lat;
-
-    this.highlightedLayers.forEach(
-      ({ layersState: { ids, highlightColor = '' }, source, propertyId }, layerId) => {
-        const layer = map.getLayer(layerId);
-        if (!layer) return;
-
-        const { sourceLayer, type } = layer;
-
-        if (shouldHideHighlight) {
-          const emptyStyles = this.getEmptyHighlightStyles(type);
-          Object.keys(emptyStyles).forEach(highlightType => {
-            const highlightTypeId = getHighlightLayerId(layerId, highlightType);
-            if (map.getLayer(highlightTypeId)) {
-              Object.keys(emptyStyles[highlightType]).forEach(paintProperty => {
-                map.setPaintProperty(
-                  highlightTypeId,
-                  paintProperty,
-                  emptyStyles[highlightType][paintProperty],
-                );
-              });
-            }
-          });
-          return;
-        }
-
-        const targetType = () => {
-          if (!['line', 'fill', 'circle'].includes(type)) {
-            // eslint-disable-next-line no-console
-            console.warn(`Interactive Map: "${type}" type is not yet supported for highlighting`);
-            return { [type]: {} };
-          }
-
-          const targetLayerColor = map.getPaintProperty(layerId, `${type}-color`);
-          const layerColor = highlightColor || targetLayerColor;
-
-          const line = {
-            'line-color': layerColor,
-            'line-width': 2,
-            'line-opacity': 1,
-          };
-
-          const fill = {
-            'fill-color': layerColor,
-            'fill-opacity': 0.4,
-          };
-
-          const circle = {
-            'circle-color': layerColor,
-            'circle-radius':
-              (type === 'circle' && map.getPaintProperty(layerId, 'circle-radius')) || 5,
-            'circle-stroke-width': 2,
-            'circle-opacity': 0.4,
-            'circle-stroke-color': layerColor,
-          };
-
-          if (type === 'line') {
-            return { line };
-          }
-
-          if (type === 'circle') {
-            return { circle };
-          }
-
-          return { line, fill };
-        };
-
-        const styleLayers = map.getStyle().layers;
-        const targetIndex = styleLayers.findIndex(({ id }) => id === layerId);
-        const nextLayerId = styleLayers[targetIndex + 1]?.id;
-
-        Object.keys(targetType()).forEach(highlightType => {
-          const highlightTypeId = getHighlightLayerId(layerId, highlightType);
-          if (!map.getLayer(highlightTypeId)) {
-            const highlightLayer = {
-              id: highlightTypeId,
-              source,
-              type: highlightType,
-              paint: targetType()[highlightType],
-            };
-            if (sourceLayer) {
-              highlightLayer['source-layer'] = sourceLayer;
-            }
-            (map.map || map).addLayer(highlightLayer, nextLayerId);
-          } else {
-            Object.keys(targetType()[highlightType]).forEach(paintProperty => {
-              map.setPaintProperty(
-                highlightTypeId,
-                paintProperty,
-                targetType()[highlightType][paintProperty],
-              );
-            });
-          }
-          map.setFilter(highlightTypeId, ['in', propertyId, ...ids]);
-        });
-      },
-    );
-  }
-
-  getEmptyHighlightStyles = layerType => {
-    const emptyLine = {
-      'line-opacity': 0,
-      'line-width': 0,
-    };
-
-    const emptyFill = {
-      'fill-opacity': 0,
-    };
-
-    const emptyCircle = {
-      'circle-opacity': 0,
-      'circle-stroke-width': 0,
-    };
-
-    if (layerType === 'line') {
-      return { line: emptyLine };
-    }
-
-    if (layerType === 'circle') {
-      return { circle: emptyCircle };
-    }
-
-    return { line: emptyLine, fill: emptyFill };
-  };
-
   async triggerInteraction({ map, event, feature = {}, layerId, interaction, eventType }) {
-    if (!this.interactionsEnable) {
-      return;
-    }
-
     const {
       id,
       interaction: interactionType,
@@ -713,7 +464,7 @@ export class InteractiveMap extends React.Component {
       return;
     }
 
-    const { properties: { _id: featureId, cluster } = {}, layer: { source } = {} } = feature;
+    const { properties: { _id: featureId, cluster } = {} } = feature;
     const clusteredFeatures = await getClusteredFeatures(map, feature);
 
     switch (interactionType) {
@@ -748,18 +499,10 @@ export class InteractiveMap extends React.Component {
         this.zoom(feature, step);
         break;
       case INTERACTION_HIGHLIGHT: {
-        if (eventType === 'mouseleave') {
-          this.removeHighlight({
-            layerId,
-            featureId,
-          });
-          return;
-        }
-
-        this.addHighlight({
+        this.props.onHighlightChange({
           layerId,
           featureId,
-          source,
+          remove: eventType === 'mouseleave',
           unique: unique || eventType === 'mousemove',
           highlightColor,
         });
@@ -779,11 +522,6 @@ export class InteractiveMap extends React.Component {
     }
   }
 
-  syncControls() {
-    const { controls = DEFAULT_INTERACTIVE_MAP_CONTROLS } = this.props;
-    this.setState({ controls });
-  }
-
   render() {
     const {
       layersTree,
@@ -799,7 +537,7 @@ export class InteractiveMap extends React.Component {
       ...mapProps
     } = this.props;
 
-    const { selectedBackgroundStyle, legends, controls } = this.state;
+    const { selectedBackgroundStyle, legends, interactionHandlers: handlers } = this.state;
     const { onMapInit, onMapLoaded } = this;
 
     return (
@@ -820,13 +558,10 @@ export class InteractiveMap extends React.Component {
         <MapComponent
           {...mapProps}
           backgroundStyle={selectedBackgroundStyle}
-          onInit={onInit}
           onMapInit={onMapInit}
           onMapLoaded={onMapLoaded}
           onBackgroundChange={onStyleChange}
-          controls={controls}
-          setInteractionsEnable={this.setInteractionsEnable}
-          translate={translate}
+          interactionHandlers={handlers}
         />
         {!!legends.length && (
           <div className="interactive-map__legends">

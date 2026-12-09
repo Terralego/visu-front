@@ -1,5 +1,6 @@
-import React, { createContext, useContext, useState, useCallback, useMemo } from 'react';
+import React, { createContext, useContext, useState, useCallback, useMemo, useEffect } from 'react';
 import PropTypes from 'prop-types';
+import { useLayersStore } from '../stores/layers/store';
 
 const TableSelectionContext = createContext(null);
 
@@ -18,6 +19,13 @@ export const TableSelectionProvider = ({ children }) => {
       .filter(key => rowSelection[key])
       .map(id => ({ _id: id }));
   }, [rowSelection]);
+
+  useEffect(() => {
+    useLayersStore.getState().setTableSelection(
+      activeLayer?.mapboxLayerId ?? null,
+      selectedFeatures.map(({ _id: id }) => id),
+    );
+  }, [activeLayer, selectedFeatures]);
 
   const value = useMemo(
     () => ({

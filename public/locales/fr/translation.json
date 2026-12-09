@@ -207,6 +207,10 @@
       },
       "zoom_out_control": {
         "title": "Dézoomer"
+      },
+      "globe_control": {
+        "enable": "Afficher en globe",
+        "disable": "Revenir à la carte à plat"
       }
     },
     "widget": {

@@ -1,7 +1,7 @@
 import Api from '@terralego/core/modules/Api';
 import { sortCustomLayers } from '@terralego/core/modules/Visualizer/services/layersTreeUtils';
 import memoizee from 'memoizee';
-import { parse } from 'query-string';
+import { hashLayerKeys } from '../stores/layers/urlState';
 import { EXTENT_TYPE_MULTIPLE } from '../components/TerritorySelector/extentUtils';
 import defaultIcon from '../images/defaultLogo.svg';
 
@@ -77,16 +77,7 @@ const fetchLayerMapboxSources = async (viewSlug, layerId) => {
   }
 };
 
-const getHashLayerIds = () => {
-  const hash = parse(window.location.hash, {
-    encode: false,
-    arrayFormat: 'comma',
-    parseNumbers: true,
-    parseBooleans: true,
-  });
-  if (!hash.layers) return [];
-  return Array.isArray(hash.layers) ? hash.layers : [hash.layers];
-};
+const getHashLayerIds = () => hashLayerKeys(window.location.hash);
 
 const extractLayerIds = (layersTree, onlyActive = false) => {
   const hashLayerIds = onlyActive ? getHashLayerIds() : [];
@@ -95,7 +86,8 @@ const extractLayerIds = (layersTree, onlyActive = false) => {
 
   const isNodeActive = node => {
     if (hasHashLayers) {
-      return node.layers && node.layers.some(id => hashLayerIds.includes(id));
+      return hashLayerIds.includes(String(node.id))
+        || (node.layers && node.layers.some(id => hashLayerIds.includes(id)));
     }
     return node.initialState && node.initialState.active;
   };

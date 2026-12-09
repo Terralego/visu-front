@@ -1,23 +1,11 @@
 import { Classes } from '@blueprintjs/core';
 import withDeviceSize from '@terralego/core/hoc/withDeviceSize';
-import {
-  CONTROL_ATTRIBUTION,
-  CONTROL_MEASURE,
-  CONTROL_SCALE,
-  CONTROLS_BOTTOM_LEFT,
-  CONTROLS_BOTTOM_RIGHT,
-  CONTROLS_TOP_LEFT,
-} from '@terralego/core/modules/Map';
 import InteractiveMap, {
   INTERACTION_DISPLAY_TOOLTIP,
   INTERACTION_FN,
   INTERACTION_HIGHLIGHT,
   INTERACTION_ZOOM,
 } from '@terralego/core/modules/Map/InteractiveMap';
-import {
-  setLayerOpacity,
-  toggleLayerVisibility,
-} from '@terralego/core/modules/Map/services/mapUtils';
 import { connectState } from '@terralego/core/modules/State/context';
 import {
   Details,
@@ -30,14 +18,11 @@ import { LayersTree, LayersTreeProvider } from '@terralego/core/modules/Visualiz
 import {
   fetchPropertyRange,
   fetchPropertyValues,
-  filterFeatures,
   filterLayersStatesFromLayersState,
   hasTable,
   hasWidget,
   layersTreeStatesHaveChanged,
   layersTreeToStory,
-  resetFilters,
-  setLayerStateAction,
 } from '@terralego/core/modules/Visualizer/services/layersTreeUtils';
 import searchService, {
   getExtent,
@@ -46,7 +31,6 @@ import searchService, {
 import LayersTreeProps from '@terralego/core/modules/Visualizer/types/Layer';
 import classnames from 'classnames';
 import debounce from 'debounce';
-import memoize from 'memoize-one';
 import PropTypes from 'prop-types';
 import React from 'react';
 import { withRouter } from 'react-router-dom';
@@ -74,7 +58,16 @@ import {
 import ShareWrapper from '../../../components/ShareModule/ShareWrapper';
 import MapTools from '../../../components/MapTools';
 import { TableSelectionProvider } from '../../../contexts/TableSelectionContext';
-import { useTableSelectionHighlight } from '../../../hooks/useTableSelectionHighlight';
+import { useLayersStore } from '../../../stores/layers/store';
+import { nodeKey } from '../../../stores/layers/stateHelpers';
+import { StoreLayers } from '../../../stores/layers/StoreLayers';
+import {
+  buildInitialStateFromUrl,
+  detailsFeatureOf,
+  detailsTargetFromHash,
+  LayersStoreUrlWriter,
+} from '../../../stores/layers/urlSync';
+import { parseHash } from '../../../stores/layers/urlState';
 
 export const INTERACTION_DISPLAY_DETAILS = 'displayDetails';
 
@@ -85,24 +78,6 @@ const LayersTreeGroupProps = PropTypes.shape({
 });
 
 
-const getControls = memoize(
-  (measureControl, measureDrawStyles) =>
-    [
-      {
-        control: CONTROL_ATTRIBUTION,
-        position: CONTROLS_BOTTOM_RIGHT,
-      },
-      {
-        control: CONTROL_SCALE,
-        position: CONTROLS_BOTTOM_LEFT,
-      },
-      measureControl && {
-        control: CONTROL_MEASURE,
-        position: CONTROLS_TOP_LEFT,
-        drawStyles: measureDrawStyles,
-      },
-    ].filter(Boolean),
-);
 
 const nullObj = {};
 
@@ -129,14 +104,12 @@ export class Visualizer extends React.Component {
       }),
     }),
     setMap: PropTypes.func,
-    initLayersState: PropTypes.func,
     initialState: PropTypes.shape({
       tree: PropTypes.bool,
     }),
     isMobileSized: PropTypes.bool,
     enableDetailCarrousel: PropTypes.bool,
     layersTreeState: PropTypes.instanceOf(Map),
-    setLayersTreeState: PropTypes.func,
     settings: PropTypes.objectOf(PropTypes.any),
     onLoadLayerData: PropTypes.func,
   };
@@ -148,12 +121,10 @@ export class Visualizer extends React.Component {
       map: {},
     },
     setMap() {},
-    initLayersState() {},
     initialState: {},
     isMobileSized: false,
     enableDetailCarrousel: true,
     layersTreeState: new Map(),
-    setLayersTreeState() {},
     settings: {},
     onLoadLayerData: null,
   };
@@ -181,6 +152,8 @@ export class Visualizer extends React.Component {
 
   debouncedSearchQuery = debounce(query => this.search(query), 500);
 
+  initialHash = typeof window === 'undefined' ? '' : window.location.hash;
+
   componentDidMount() {
     const {
       initialState: { tree },
@@ -195,6 +168,16 @@ export class Visualizer extends React.Component {
     this.setInteractions();
   }
 
+  componentWillUnmount() {
+    useLayersStore.getState().reset();
+  }
+
+  setLayerStates = changes => useLayersStore.getState().setLayerStates(changes);
+
+  initLayersState = layersTreeState => useLayersStore.getState().initLayers(layersTreeState);
+
+  getLayerState = ({ layer }) => useLayersStore.getState().layers[nodeKey(layer)] || {};
+
   componentDidUpdate(
     {
       view: { interactions: prevInteractions },
@@ -202,7 +185,7 @@ export class Visualizer extends React.Component {
       query: prevQuery,
       map: prevMap,
     },
-    { features: prevFeatures },
+    { features: prevFeatures, details: prevDetails },
   ) {
     const {
       view: { interactions },
@@ -210,9 +193,21 @@ export class Visualizer extends React.Component {
       layersTreeState,
       query,
     } = this.props;
-    const { features } = this.state;
-    if (prevLayersTreeState !== layersTreeState || map !== prevMap) {
-      this.updateLayersTree();
+    const { features, details } = this.state;
+
+    if (features !== prevFeatures) {
+      useLayersStore.getState().setSearchIds(features);
+    }
+
+    this.restoreDetailsFromUrl();
+
+    if (details !== prevDetails) {
+      useLayersStore.getState().setDetails(details ? {
+        nodeId: details.layerTreeId === undefined ? null : String(details.layerTreeId),
+        layerId: details.feature?.layer?.id ?? null,
+        featureId: details.feature?.properties?._id ?? null,
+        highlightColor: details.interaction?.highlight_color ?? null,
+      } : null);
     }
 
     if (prevLayersTreeState !== layersTreeState) {
@@ -227,16 +222,14 @@ export class Visualizer extends React.Component {
       if (this.isSearching) {
         this.debouncedSearchQuery();
       } else if (map) {
-        resetFilters(map, layersTreeState);
+        this.resetMapFilters();
         this.resetSearch();
       }
     }
 
     if (map !== prevMap) {
-      if (this.isSearching) {
-        this.debouncedSearchQuery();
-      }
-      resetFilters(map, layersTreeState);
+      this.debouncedSearchQuery();
+      this.resetMapFilters();
     }
 
     if (features !== prevFeatures) {
@@ -244,13 +237,15 @@ export class Visualizer extends React.Component {
       map.fire('refreshCluster');
     }
 
-    if (features !== prevFeatures && this.isSearching) {
-      filterFeatures(map, features, layersTreeState);
-    }
-
     if (interactions !== prevInteractions) {
       this.setInteractions();
     }
+  }
+
+  resetMapFilters() {
+    const { map } = this.props;
+    if (!map) return;
+    map.fire('refreshCluster');
   }
 
   get customIcons() {
@@ -281,15 +276,6 @@ export class Visualizer extends React.Component {
     const legendsFromLayersTree = Array.from(layersTreeState.entries())
       .map(([layer, state]) => {
         if (!state.active) return undefined;
-        if (layer.sublayers) {
-          const selected = state.sublayers.findIndex(active => active);
-          const selectedSublayer = layer.sublayers[selected];
-          if (!selectedSublayer) return undefined;
-          return withGroup(layer.id, [
-            ...(selectedSublayer.legends || []),
-            ...generatedLegends(selectedSublayer.layers),
-          ]);
-        }
         return withGroup(layer.id, [
           ...(layer.legends || []),
           ...generatedLegends(layer.layers),
@@ -341,6 +327,13 @@ export class Visualizer extends React.Component {
     );
   }
 
+  get tableLayerId() {
+    const { layersTreeState } = this.props;
+    const [[{ layers: [layerId] = [] } = {}] = []] =
+      filterLayersStatesFromLayersState(layersTreeState, ({ table }) => !!table);
+    return layerId;
+  }
+
   get activeAndSearchableLayers() {
     const { layersTreeState } = this.props;
     return getSearchableLayers(layersTreeState);
@@ -359,7 +352,6 @@ export class Visualizer extends React.Component {
             feature,
             clusteredFeatures,
             event,
-            instance,
             instance: { displayTooltip },
             layerId,
           }) => {
@@ -378,7 +370,7 @@ export class Visualizer extends React.Component {
                 element: generateClusterList({
                   features: clusteredFeatures,
                   onClick: selectedFeature =>
-                    this.displayDetails(selectedFeature, interaction, instance, interaction.id),
+                    this.displayDetails(selectedFeature, interaction, interaction.id),
                   clusterLabel,
                 }),
                 className: 'clustered-features-list-container',
@@ -387,13 +379,29 @@ export class Visualizer extends React.Component {
               return;
             }
 
-            this.displayDetails(feature, interaction, instance, interaction.id);
+            this.displayDetails(feature, interaction, interaction.id);
           },
         };
       }
       return interaction;
     });
     this.setState({ interactions: newInteractions });
+  }
+
+  restoreDetailsFromUrl() {
+    const { map, view: { layersTree, interactions } } = this.props;
+    const { interactiveMapInstance } = this.state;
+    if (this.detailsRestored || !map || !interactiveMapInstance || !layersTree) return;
+    this.detailsRestored = true;
+
+    const target = detailsTargetFromHash(this.initialHash, layersTree, interactions);
+    if (!target) return;
+    const { interaction, featureId } = target;
+    this.displayDetails(
+      detailsFeatureOf(map, interaction.id, featureId),
+      interaction,
+      interaction.id,
+    );
   }
 
   findLayerByMapboxId = (layers, mapboxLayerId) =>
@@ -419,25 +427,18 @@ export class Visualizer extends React.Component {
     this.setState({ tableHeight: height });
   };
 
-  refreshLayers = () => {
-    delete this.prevLayersTreeState;
-    this.updateLayersTree();
-  };
-
   onMapUpdate = () => {
     // Add a class to the body for easier automatic tools detection
     document.body.classList.add('tiles-isloaded');
-    this.refreshLayers();
   };
 
   onStyleChange = () => {
     // Update class to the body for easier automatic tools detection
     document.body.classList.replace('tiles-isloaded', 'tiles-styleupdated');
-    this.refreshLayers();
   };
 
   resetMap = map => {
-    const { initLayersState, setMap } = this.props;
+    const { setMap } = this.props;
     setMap(map);
     const onMapUpdate = e => {
       // e.originalEvent means it's a user's event
@@ -461,7 +462,6 @@ export class Visualizer extends React.Component {
     map.on('zoom', onMapUpdate);
     map.on('updateMap', onMapUpdate);
     map.on('click', onMapClick);
-    map.on('load', () => this.updateLayersTree());
     map.on('styleimagemissing', ({ id }) => {
       console.log(`Style image missing: ${id}`); // eslint-disable-line no-console
 
@@ -475,27 +475,23 @@ export class Visualizer extends React.Component {
       const foundImage = styleImages.find(({ slug }) => slug === id);
 
       if (foundImage) {
-        map.loadImage(foundImage.file, (error, imageData) => {
-          if (error) {
-            console.error('Unable to loadImage'); // eslint-disable-line no-console
-          } else {
-            try {
-              map.addImage(id, imageData);
-            } catch (e) {
-              console.error(e); // eslint-disable-line no-console
-            }
+        map.loadImage(foundImage.file).then(({ data }) => {
+          if (map.hasImage(id)) return;
+          try {
+            map.addImage(id, data);
+          } catch (e) {
+            console.error(e); // eslint-disable-line no-console
           }
+        }, () => {
+          console.error('Unable to loadImage'); // eslint-disable-line no-console
         });
       }
     });
 
-    initLayersState();
     map.resize();
   };
 
   hideDetails = () => {
-    const { details: { hide = () => {} } = {} } = this.state;
-    hide();
     this.setState({ details: undefined, visibleDrawer: null });
   };
 
@@ -566,8 +562,6 @@ export class Visualizer extends React.Component {
       };
 
       if (!newDeclarationState) {
-        const { details: { hide = () => {} } = {} } = this.state;
-        hide();
         stateUpdate.details = undefined;
         stateUpdate.isReportingModuleVisible = false;
       }
@@ -768,19 +762,7 @@ export class Visualizer extends React.Component {
   };
 
   setLayersResult = layers => {
-    const { layersTreeState } = this.props;
-
-    const newLayersTreeState = layers.reduce(
-      (prevLayersTreeState, { layer, state }) =>
-        setLayerStateAction(layer, state, prevLayersTreeState),
-      layersTreeState,
-    );
-
-    const { onViewStateUpdate, setLayersTreeState } = this.props;
-    onViewStateUpdate({
-      layersTreeState: newLayersTreeState,
-    });
-    setLayersTreeState(newLayersTreeState);
+    useLayersStore.getState().setTotals(layers);
   };
 
   onClusterUpdate = ({ features, layerId }) => {
@@ -788,19 +770,6 @@ export class Visualizer extends React.Component {
     const { features: ids } = filtered[layerId] || {};
 
     return features?.filter(({ properties: { _id: id } }) => !ids || ids.includes(id));
-  };
-
-  onHighlightChangeFactory = (layerId, featureId, addHighlight, removeHighlight, color) => {
-    const { details = {} } = this.state;
-
-    addHighlight({
-      layerId,
-      featureId,
-      highlightColor: color,
-      unique: true,
-    });
-
-    details.hide = () => removeHighlight({ layerId, featureId });
   };
 
   onPrintToggle = printIsOpened => {
@@ -816,11 +785,6 @@ export class Visualizer extends React.Component {
       hideDetails: this.hideDetails,
     });
 
-  updateLayersTreeState = layersTreeState => {
-    const { setLayersTreeState } = this.props;
-    setLayersTreeState(layersTreeState);
-  };
-
   onDetailsChange = featureId => {
     if (featureId === undefined) {
       return;
@@ -833,10 +797,7 @@ export class Visualizer extends React.Component {
         return null;
       }
 
-      const {
-        interactiveMapInstance: { addHighlight, removeHighlight },
-        details,
-      } = state;
+      const { details } = state;
 
       const {
         feature: { sourceLayer: detailsSourceLayer },
@@ -849,91 +810,21 @@ export class Visualizer extends React.Component {
             sourceLayer === detailsSourceLayer && id === featureId,
         );
 
-      if (!feature) {
-        const {
-          feature: {
-            layer: { id: prevLayerId },
-            properties: { _id: prevFeatureId },
-          },
-        } = details;
-        if (prevLayerId && prevFeatureId) {
-          removeHighlight({ layerId: prevLayerId, featureId: prevFeatureId });
-        }
-        return null;
-      }
+      if (!feature) return null;
 
-      const {
-        layer: { id: layerId } = {},
-        properties: { _id: newFeatureId },
-        source,
-      } = feature;
-
-      const {
-        feature: {
-          layer: { id: prevLayerId },
-          properties: { _id: prevFeatureId },
-        },
-      } = details;
-      if (prevLayerId && prevFeatureId) {
-        removeHighlight({ layerId: prevLayerId, featureId: prevFeatureId });
-      }
-
-      addHighlight({
-        layerId,
-        highlightColor: details?.interaction?.highlight_color,
-        featureId: newFeatureId,
-        unique: true,
-        source,
-      });
-
-      return {
-        details: {
-          ...details,
-          feature,
-          hide: () => layerId && removeHighlight({ layerId, featureId: newFeatureId }),
-        },
-      };
+      return { details: { ...details, feature } };
     });
   };
 
   displayDetails(
     feature /* Clicked feature */,
     interaction,
-    { addHighlight, removeHighlight },
     interactionLayerId /* mapbox layer id matching current interaction */,
   ) {
-    const {
-      layer: { id: layerId } = {},
-      properties: { _id: featureId },
-      source,
-    } = feature;
-    const { details: { hide = () => {} } = {} } = this.state;
-    const { highlight_color: highlightColor } = interaction;
     const {
       view: { layersTree },
     } = this.props;
 
-    hide();
-
-    this.onHighlightChange = () => null;
-
-    if (layerId && highlightColor) {
-      addHighlight({
-        layerId,
-        featureId,
-        highlightColor,
-        unique: true,
-        source,
-      });
-
-      this.onHighlightChange = this.onHighlightChangeFactory(
-        layerId,
-        featureId,
-        addHighlight,
-        removeHighlight,
-        highlightColor,
-      );
-    }
     const currentLayer = this.findLayerByMapboxId(layersTree, interactionLayerId);
     const layerTreeId = currentLayer?.id;
 
@@ -944,70 +835,8 @@ export class Visualizer extends React.Component {
         feature,
         interaction,
         layerTreeId,
-        hide: () => layerId && removeHighlight({ layerId, featureId }),
       },
     });
-  }
-
-  updateLayersTree() {
-    const { map } = this.props;
-    const { features } = this.state;
-
-    if (!map) return;
-
-    const { layersTreeState, query } = this.props;
-    const { prevLayersTreeState = new Map() } = this;
-    this.prevLayersTreeState = layersTreeState;
-
-    layersTreeState.forEach(({ active, opacity, loading, sublayers: sublayersState }, layer) => {
-      const { sublayers = [], layers = [], ignore = {} } = layer;
-
-      const {
-        active: prevActive,
-        opacity: prevOpacity,
-        loading: prevLoading,
-      } = prevLayersTreeState.get(layer) || {};
-      const hasJustLoaded = prevLoading && !loading;
-
-      if (sublayersState) {
-        sublayers.forEach((sublayer, index) => {
-          const isActive = active && sublayersState[index];
-          sublayer.layers.forEach(layerId => {
-            if (!map.getLayer(layerId)) {
-              return;
-            }
-            toggleLayerVisibility(map, layerId, isActive ? 'visible' : 'none');
-            if (opacity !== prevOpacity || hasJustLoaded) {
-              setLayerOpacity(map, layerId, opacity);
-            }
-          });
-        });
-      }
-
-      layers.forEach(layerId => {
-        const ignoreOpacity = [
-          ...(ignore.opacity || []),
-          // cluster border
-          `${layerId}-border`,
-        ];
-
-        if (active !== undefined && (active !== prevActive || hasJustLoaded)) {
-          toggleLayerVisibility(map, layerId, active ? 'visible' : 'none');
-        }
-        if (
-          opacity !== undefined &&
-          (opacity !== prevOpacity || hasJustLoaded) &&
-          // Don't change cluster border
-          !ignoreOpacity.includes(layerId)
-        ) {
-          setLayerOpacity(map, layerId, opacity);
-        }
-      });
-    });
-
-    if (query || this.hasFilters) {
-      filterFeatures(map, features, layersTreeState);
-    }
   }
 
   render() {
@@ -1021,7 +850,6 @@ export class Visualizer extends React.Component {
       visibleBoundingBox,
       renderHeader,
       isMobileSized,
-      viewState,
       i18n: {
         getResourceBundle = () => null,
         language = '',
@@ -1032,7 +860,6 @@ export class Visualizer extends React.Component {
       settings: {
         credits,
         frontendTools: {
-          measureControl: { enable: measureControl, styles: measureDrawStyles } = {},
           searchInLayers: layersEnable,
           searchInLocations: { enable: locationsEnable, searchProvider } = {},
         } = {},
@@ -1110,7 +937,6 @@ export class Visualizer extends React.Component {
       activeLayers: activeAndSearchableLayers,
     });
 
-    const controls = getControls(measureControl, measureDrawStyles);
 
     const search = displaySearchInMap
       ? {
@@ -1135,18 +961,20 @@ export class Visualizer extends React.Component {
 
     return (
       <TableSelectionProvider>
-        <TableSelectionHighlightManager map={map} />
         <LayersTreeProvider
           map={map}
           layersTree={layersTree}
-          onChange={this.updateLayersTreeState}
-          initialLayersTreeState={layersTreeState}
+          layersTreeState={layersTreeState}
+          onLayerStatesChange={this.setLayerStates}
+          onInitLayersState={this.initLayersState}
+          getLayerState={this.getLayerState}
           fetchPropertyValues={fetchPropertyValues}
           fetchPropertyRange={fetchPropertyRange}
           translate={t}
           layersExtent={bounds}
           isDetailsVisible={isDetailsVisible}
           onLoadLayerData={onLoadLayerData}
+          buildInitialState={buildInitialStateFromUrl}
         >
           <PrivateLayers layersTree={layersTree} />
           <div
@@ -1183,6 +1011,8 @@ export class Visualizer extends React.Component {
                       setLegends={setLegends}
                       translate={t}
                       onLoadLayerData={onLoadLayerData}
+                      onStepChange={useLayersStore.getState().setStory}
+                      initialStep={Number(parseHash(this.initialHash).story)}
                     />
                   ) : (
                     <LayersTree translate={t} filterable />
@@ -1201,6 +1031,7 @@ export class Visualizer extends React.Component {
                       })}
                     >
                       <TooManyResults count={totalFeatures} translate={t} />
+                      <LayersStoreUrlWriter layersTree={layersTree} treeHidden={!isLayersTreeVisible} />
 
                       <Details
                         visible={isDetailsVisible}
@@ -1270,7 +1101,7 @@ export class Visualizer extends React.Component {
                       setTableHeight={this.setTableHeight}
                       details={details}
                       detailsFunction={interactions.find(
-                        ({ interaction, id }) => (interaction === INTERACTION_DISPLAY_DETAILS || interaction === 'function') && id === viewState?.table,
+                        ({ interaction, id }) => (interaction === INTERACTION_DISPLAY_DETAILS || interaction === 'function') && id === this.tableLayerId,
                       )}
                       interactiveMapInstance={this.state.interactiveMapInstance}
                       hideDetails={hideDetails}
@@ -1295,15 +1126,23 @@ export class Visualizer extends React.Component {
               legends={legends}
               hideLegends={!legendsVisible}
               onMapLoaded={resetMap}
-              onMapUpdate={onMapUpdate}
               onStyleChange={onStyleChange}
-              onClusterUpdate={onClusterUpdate}
+              mapLayers={(
+                <StoreLayers
+                  layersTree={layersTree}
+                  customStyle={mapProps?.customStyle}
+                  hideHighlights={!!(declarationLocation?.lng && declarationLocation?.lat)}
+                  onClusterUpdate={onClusterUpdate}
+                  onMapUpdate={onMapUpdate}
+                />
+              )}
               translate={t}
               locale={mapLocale}
-              controls={controls}
               hash="map"
               declarationMarker={declarationLocation}
               onInit={this.interactiveMapInit}
+              onHighlightChange={useLayersStore.getState().updateHover}
+              onBasemapChange={useLayersStore.getState().setBasemap}
             >
               <div className="interactive-map__header">
                 <img src={logo} alt="TerraVisu" className="app-logo" />
@@ -1317,11 +1156,6 @@ export class Visualizer extends React.Component {
     );
   }
 }
-
-const TableSelectionHighlightManager = ({ map }) => {
-  useTableSelectionHighlight(map);
-  return null;
-};
 
 export default connectState(
   'initialState',

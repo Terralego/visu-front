@@ -1,7 +1,6 @@
-import mapBoxGl from 'mapbox-gl';
-import MapboxInspect from 'mapbox-gl-inspect';
-import renderInspectPopup from 'mapbox-gl-inspect/lib/renderPopup';
-import 'mapbox-gl-inspect/dist/mapbox-gl-inspect.css';
+import maplibregl from 'maplibre-gl';
+import MaplibreInspect from '@maplibre/maplibre-gl-inspect';
+import '@maplibre/maplibre-gl-inspect/dist/maplibre-gl-inspect.css';
 
 export const addMapDebug = map => {
   const mapDebugMode = global.localStorage.getItem('mapDebug');
@@ -12,7 +11,7 @@ export const addMapDebug = map => {
     return map;
   }
 
-  const popup = new mapBoxGl.Popup({
+  const popup = new maplibregl.Popup({
     closeButton: false,
     closeOnClick: false,
   });
@@ -21,23 +20,25 @@ export const addMapDebug = map => {
     popup.on('open', ({ target }) => target.remove());
   }
 
-  const renderPopup = features => {
-    if (debugToConsole) {
-      console.log(features); // eslint-disable-line no-console
-    }
-    return renderInspectPopup(features);
-  };
-
-  map.addControl(new MapboxInspect({
+  const inspect = new MaplibreInspect({
     popup,
-    renderPopup,
     showMapPopup: true,
     showMapPopupOnHover: false,
 
     showInspectButton: false,
     showInspectMap: false,
     showInspectMapPopupOnHover: false,
-  }));
+  });
+
+  if (debugToConsole) {
+    const renderPopup = inspect.options.renderPopup;
+    inspect.options.renderPopup = features => {
+      console.log(features); // eslint-disable-line no-console
+      return renderPopup(features);
+    };
+  }
+
+  map.addControl(inspect);
 
   return map;
 };

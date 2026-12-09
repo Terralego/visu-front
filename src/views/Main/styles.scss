@@ -5,8 +5,6 @@ $navWidth: 4rem;
 $layersTreeWidth: 22.5rem;
 $widgetsWidth: 20rem;
 $detailsWidth: 25.5rem;
-$mapboxContributionsWidth: 18.5rem;
-$mapboxControlScaleWidth: 4rem;
 
 $tableHeight: 33vh;
 
@@ -79,35 +77,35 @@ $tableHeight: 33vh;
 }
 
 // Override TerraLego
-.mapboxgl-ctrl:hover {
+.maplibregl-ctrl:hover {
   color: #202B33;
 }
 
 .visualizer {
-  .mapboxgl-control-container {
+  .maplibregl-control-container {
     transition: all .2s ease-in;
   }
 
-  .mapboxgl-ctrl-top-left,
-  .mapboxgl-ctrl-bottom-left {
+  .maplibregl-ctrl-top-left,
+  .maplibregl-ctrl-bottom-left {
     transform: none;
     transition: all .2s ease-in;
   }
 
-  .mapboxgl-ctrl-bottom-left {
+  .maplibregl-ctrl-bottom-left {
     transform: none;
     margin: -0.5rem 0.5rem;
     left: 0rem;
     right: 22rem;
     transition: all .2s ease-in;
 
-    .mapboxgl-ctrl {
+    .maplibregl-ctrl {
       float: none;
     }
   }
 
   &.visualizer--with-layers-tree {
-    .mapboxgl-ctrl-bottom-left {
+    .maplibregl-ctrl-bottom-left {
       transform: none;
       margin: -0.5rem 0.5rem;
       left: $layersTreeWidth;
@@ -116,42 +114,17 @@ $tableHeight: 33vh;
     }
 
     &.visualizer--with-table {
-      .mapboxgl-ctrl-bottom-left {
+      .maplibregl-ctrl-bottom-left {
         left: 0;
         transition: none;
       }
-
-      .mapboxgl-ctrl-logo {
-        right: 19.5rem;
-        transition: none;
-      }
     }
   }
 
-  .mapboxgl-popup {
+  .maplibregl-popup {
 
-    .mapboxgl-popup-content {
+    .maplibregl-popup-content {
       text-align: center;
     }
   }
-}
-
-// Override Mapbox position logo
-.visualizer {
-
-  .mapboxgl-ctrl-logo {
-    position: absolute;
-    right: 10px;
-    bottom: 15px;
-    transition: all .2s ease-in;
-
-  }
-
-  &.visualizer--with-layers-tree {
-    .mapboxgl-ctrl-logo {
-      right: -38px;
-      bottom: 15px;
-    }
-  }
-
 }
